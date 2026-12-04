@@ -1,3 +1,9 @@
+# 3.1.1 — shadcn/ui visual polish across desktop, popup, and browser overlays
+
+- Refine PyQt6 desktop palette, hairline slate borders, KPI Bento cards, data table spacing, focus rings, and destructive Stop styling in `dashboard_window.py` and `agent_manager.py`.
+- Redesign browser companion `popup.html` / `popup.js` with a status badge pill, CSS switch toggle, card layout, and Lucide-style icons.
+- Upgrade companion glass panel (`panel.js`) and workspace overlay (`styles.css`) with crisp borders, layered shadows, tabular numerals, and clean action hierarchy.
+
 # 3.1.0 — Smart MCQ solving, ChatGPT 2026 support, and Windows app polish
 
 - Update ChatGPT DOM turn/response detection and ProseMirror composer input across both the workspace session pool and the browser companion.
