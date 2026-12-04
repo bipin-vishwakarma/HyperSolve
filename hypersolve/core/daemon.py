@@ -4,7 +4,7 @@ import asyncio
 import logging
 import sys
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
-from typing import Dict, List, Optional, Set, Callable
+from typing import Dict, List, Optional, Set, Callable, Tuple
 from playwright.async_api import Page
 
 # Force UTF-8 on Windows terminal to prevent UnicodeEncodeError
