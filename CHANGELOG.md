@@ -1,3 +1,12 @@
+# 3.1.0 — Smart MCQ solving, ChatGPT 2026 support, and Windows app polish
+
+- Update ChatGPT DOM turn/response detection and ProseMirror composer input across both the workspace session pool and the browser companion.
+- Add reason-first MCQ prompting, 15-question smart batch chunking, and per-chunk fallback across active AI providers (`ChatGPT`, `Gemini`, `Claude`, API).
+- Harden answer matching for curly quotes, dashes, option prefixes, and trailing punctuation while preserving strict ambiguity rejection.
+- Fix `stripChoicePrefix()` so numeric/ratio/hyphenated choices (`2.5`, `0.05`, `1:2`, `3-tier`) remain intact, include image `alt` context in question prompts, and broaden universal checkbox/option detection.
+- Auto-open `https://chatgpt.com/` when no provider tab is active.
+- Improve Inno Setup Windows registration (`UninstallDisplayName`, `App Paths`, and `[UninstallDelete]` cleanup).
+
 # 3.0.0 — Browser companion and native agent manager
 
 - Make the native manager the primary view, with real per-tab counts and approval, pause/resume, and stop controls.

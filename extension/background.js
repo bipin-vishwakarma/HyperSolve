@@ -65,8 +65,7 @@ async function changed(a,before){
 async function browserSolve(a,prompt){
   const providers=[{name:'ChatGPT',host:'chatgpt.com',url:'https://chatgpt.com/'},{name:'Gemini',host:'gemini.google.com',url:'https://gemini.google.com/app'},{name:'Claude',host:'claude.ai',url:'https://claude.ai/new'}];
   const tabs=await chrome.tabs.query({});
-  const provider=providers.find(p=>tabs.some(t=>!ownedProviderTabs.has(t.id)&&(()=>{try{return new URL(t.url).hostname===p.host}catch{return false}})()));
-  if(!provider)throw Error('Open and sign in to ChatGPT, Gemini or Claude, or configure an API key in Windows.');
+  const provider=providers.find(p=>tabs.some(t=>!ownedProviderTabs.has(t.id)&&(()=>{try{return new URL(t.url).hostname===p.host}catch{return false}})()))||providers[0];
   const previous=providerQueues.get(provider.name)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
     await phase(a,'solving','Opening a separate AI conversation',undefined,provider.name);

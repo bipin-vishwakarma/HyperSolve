@@ -7,9 +7,21 @@ globalThis.HyperSolveParser = () => {
                 return (s || '').replace(/\s+/g, ' ').trim();
             }
 
+            function extractQuestionText(el) {
+                if (!el) return '';
+                let text = clean(el.innerText);
+                const alts = Array.from(el.querySelectorAll('img[alt]'))
+                    .map(img => clean(img.getAttribute('alt')))
+                    .filter(alt => alt && alt.length > 2 && !text.toLowerCase().includes(alt.toLowerCase()));
+                if (alts.length) {
+                    text = (text ? text + ' ' : '') + alts.map(a => `[Image: ${a}]`).join(' ');
+                }
+                return text;
+            }
+
             function stripChoicePrefix(s) {
-                // Strips "A\n", "A.", "1.", "(A)", "A) "
-                return s.replace(/^(\([A-Za-z0-9]\)|[A-Za-z0-9][.)\-:]+)\s*/i, '').trim();
+                // Strips "(A) ", "A. ", "A) ", "1. ", "2) " without mangling "2.5", "0.05", "1:2", or "3-tier".
+                return s.replace(/^(\([A-Za-z0-9]\)\s*|[A-Za-z][.)\-:]\s+|[0-9]{1,2}[.)]\s+)/i, '').trim();
             }
 
             function stripQuestionPrefix(s) {
@@ -31,7 +43,7 @@ globalThis.HyperSolveParser = () => {
                 let qId = 1;
                 for (const card of qcardContainers) {
                     const qTextEl = card.querySelector('.qtext, .question_text, [class*="qtext"]');
-                    const qText = qTextEl ? clean(qTextEl.innerText) : '';
+                    const qText = extractQuestionText(qTextEl);
                     if (!qText) continue;
 
                     const optEls = Array.from(card.querySelectorAll('.opt, [role="radio"], [class*="opt-"]')).filter(el => {
@@ -92,7 +104,7 @@ globalThis.HyperSolveParser = () => {
                 let qId = 1;
                 for (const container of moodleContainers) {
                     const qTextEl = container.querySelector('.qtext');
-                    const qText = qTextEl ? clean(qTextEl.innerText) : '';
+                    const qText = extractQuestionText(qTextEl);
                     if (!qText) continue;
 
                     // Filter out Moodle's hidden "Clear my choice" radio button (value="-1") which is checked by default!
@@ -191,7 +203,7 @@ globalThis.HyperSolveParser = () => {
                 let qId = 1;
                 for (const item of formItems) {
                     const heading = item.querySelector('div[role="heading"], div[dir="auto"]');
-                    const qText = heading ? clean(heading.innerText) : '';
+                    const qText = extractQuestionText(heading);
                     if (!qText) continue;
 
                     const radios = Array.from(item.querySelectorAll('div[role="radio"], div[role="checkbox"]'));
@@ -236,7 +248,7 @@ globalThis.HyperSolveParser = () => {
             // STRATEGY 3: Universal Structural Fallback (For Any Other Site)
             // =========================================================
             const allRadios = Array.from(document.querySelectorAll(
-                'input[type="radio"], [role="radio"], .opt, [class*="option-item"], [class*="choice"]'
+                'input[type="radio"], input[type="checkbox"], [role="radio"], [role="checkbox"], .opt, [class*="option-item"], [class*="answer-option"], [class*="choice"], [data-testid*="option"]'
             )).filter(el => {
                 if (el.value === '-1') return false;
                 if (el.closest('.clearchoice')) return false;
@@ -248,7 +260,7 @@ globalThis.HyperSolveParser = () => {
 
             const containerMap = new Map();
             for (const r of allRadios) {
-                const container = r.closest('section, fieldset, [role="radiogroup"], div.question, div[class*="card"], div[class*="question"]') || r.parentElement.parentElement;
+                const container = r.closest('section, fieldset, [role="radiogroup"], [role="group"], div.question, div[class*="card"], div[class*="question"]') || r.parentElement.parentElement;
                 if (!containerMap.has(container)) {
                     containerMap.set(container, []);
                 }
@@ -259,12 +271,15 @@ globalThis.HyperSolveParser = () => {
             for (const [container, inputs] of containerMap.entries()) {
                 if (inputs.length < 2) continue;
 
-                // Grab prompt directly above first input
-                const firstInput = inputs[0];
+                // Grab prompt outside option inputs/labels
                 let qText = '';
-                const headingEl = container.querySelector('h1, h2, h3, h4, h5, [role="heading"], legend, p, strong');
-                if (headingEl && clean(headingEl.innerText).length > 5) {
-                    qText = clean(headingEl.innerText);
+                const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, [role="heading"], legend, p, strong'));
+                const headingEl = headings.find(el => {
+                    if (el.closest('label') || el.querySelector('input, [role="radio"], [role="checkbox"]')) return false;
+                    return clean(el.innerText).length > 5;
+                });
+                if (headingEl) {
+                    qText = extractQuestionText(headingEl);
                 } else {
                     qText = `Question ${fallbackId}`;
                 }

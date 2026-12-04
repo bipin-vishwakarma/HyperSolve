@@ -53,6 +53,18 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             OTAUpdateManager.parse_semver("../../bad")
 
+    def test_release_version_files_match(self):
+        import json, re
+        from hypersolve.__version__ import __version__
+        root = Path(__file__).resolve().parents[1]
+        iss = (root / "installer/installer.iss").read_text(encoding="utf-8")
+        ver_info = (root / "installer/version_info.txt").read_text(encoding="utf-8")
+        manifest = json.loads((root / "extension/manifest.json").read_text(encoding="utf-8"))
+        self.assertIn(f'#define MyAppVersion "{__version__}"', iss)
+        self.assertIn(f"StringStruct('FileVersion', '{__version__}')", ver_info)
+        self.assertIn(f"StringStruct('ProductVersion', '{__version__}')", ver_info)
+        self.assertEqual(manifest["version"], __version__)
+
     def test_only_own_https_release_urls(self):
         self.assertTrue(OTAUpdateManager._trusted_url(self.url))
         for url in (self.url.replace("https", "http"), self.url.replace("github.com", "github.com.evil.test"), self.url.replace("bipin-vishwakarma", "someone")):
@@ -162,6 +174,60 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         with patch("hypersolve.desktop.dashboard_window.HyperSolveDaemon") as daemon:
             await worker._run_engine()
         daemon.assert_not_called()
+
+    async def test_ensure_default_provider_opens_chatgpt_when_missing(self):
+        from hypersolve.router.session_pool import SessionPool
+        page = MagicMock(url="https://chatgpt.com/", goto=AsyncMock())
+        context = MagicMock(pages=[], new_page=AsyncMock(return_value=page))
+        browser = MagicMock(contexts=[context])
+        pool = SessionPool(browser)
+        opened = await pool.ensure_default_provider()
+        self.assertIs(opened, page)
+        page.goto.assert_awaited_once()
+
+    async def test_chatgpt_background_reads_new_dil_response_without_stale_turns(self):
+        from hypersolve.router.session_pool import SessionPool
+        page = MagicMock()
+        page.evaluate = AsyncMock(side_effect=[1, 2, '{"1": "Safeguards"}'])
+        locator = MagicMock()
+        locator.count = AsyncMock(return_value=0)
+        locator.first = locator
+        locator.wait_for = AsyncMock()
+        locator.click = AsyncMock()
+        locator.fill = AsyncMock()
+        locator.press = AsyncMock()
+        page.locator = MagicMock(return_value=locator)
+        pool = SessionPool(MagicMock())
+        result = await pool.query_chatgpt_background(page, "Solve", timeout_seconds=5, expected_count=1)
+        self.assertEqual(result, '{"1": "Safeguards"}')
+
+    async def test_brain_router_chunks_and_falls_back_on_partial_answers(self):
+        import json
+        from hypersolve.parser.a11y_engine import QuizOption, QuizQuestion
+        from hypersolve.router.brain_router import BrainRouter
+        questions = [
+            QuizQuestion(i, f"Question {i}?", [QuizOption(0, "Alpha"), QuizOption(1, "Beta")])
+            for i in range(1, 18)
+        ]
+        router = BrainRouter(MagicMock())
+        router.session_pool.get_active_providers = AsyncMock(return_value={"chatgpt": [MagicMock()], "gemini": [MagicMock()], "claude": []})
+        # Chunk 1 (15 Qs): ChatGPT returns 14 of 15 using reason-first schema; Gemini fills Q15.
+        chunk1_partial = {str(i): {"reason": "verified", "answer": "Alpha"} for i in range(1, 15)}
+        chunk2_full = {"1": {"reason": "verified", "answer": "Beta"}, "2": {"reason": "verified", "answer": "A"}}
+        router.session_pool.query_chatgpt_background = AsyncMock(side_effect=[
+            json.dumps(chunk1_partial),
+            None,
+            json.dumps(chunk2_full),
+        ])
+        router.session_pool.query_gemini_background = AsyncMock(return_value=json.dumps({"1": {"reason": "fallback", "answer": "Beta"}}))
+        answers, brain = await router.solve_batch(questions, max_attempts=2)
+        self.assertIsNotNone(answers)
+        self.assertEqual(len(answers), 17)
+        self.assertEqual(answers["15"], "Beta")
+        self.assertEqual(answers["16"], "Beta")
+        self.assertEqual(answers["17"], "Alpha")
+        self.assertIn("ChatGPT", brain)
+        self.assertIn("Gemini", brain)
 
 
 class VisionValidationTests(unittest.TestCase):

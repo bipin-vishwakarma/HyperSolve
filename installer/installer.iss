@@ -4,7 +4,7 @@
 ; =====================================================================
 
 #define MyAppName "HyperSolve"
-#define MyAppVersion "3.0.0"
+#define MyAppVersion "3.1.0"
 #define MyAppPublisher "Bipin Vishwakarma"
 #define MyAppURL "https://github.com/bipin-vishwakarma/HyperSolve"
 #define MyAppExeName "HyperSolve.exe"
@@ -13,11 +13,13 @@
 ; App Identity
 AppId={{D829A109-7D03-4B9F-84A8-5CF6C9B3901E}
 AppName={#MyAppName}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}/releases
+UninstallDisplayName={#MyAppName}
 
 ; User-space installation: Installs to %LocalAppData%\HyperSolve without requiring Admin UAC
 DefaultDirName={localappdata}\{#MyAppName}
@@ -68,8 +70,15 @@ WelcomeLabel1=Welcome to HyperSolve Setup
 WelcomeLabel2=Install the HyperSolve desktop manager and browser companion for your Windows account.%n%nPython is included. Add the companion once in Chrome or Edge to monitor everyday tabs.%n%nYour existing browser data will be preserved.
 
 [Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#MyAppExeName}"; ValueType: string; ValueData: "{app}\{#MyAppExeName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#MyAppExeName}"; ValueType: string; ValueName: "Path"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.hypersolve.desktop"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.hypersolve.desktop"; ValueType: string; ValueData: "{app}\native-host.json"; Flags: uninsdeletekey
+
+[UninstallDelete]
+Type: files; Name: "{app}\native-host.json"
+Type: files; Name: "{app}\companion-endpoint.json"
+Type: files; Name: "{app}\desktop.lock"
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

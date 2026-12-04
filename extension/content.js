@@ -84,24 +84,41 @@
         let editor=null;
         for(let n=0;n<60;n++){await permit();editor=document.querySelector(editorSelector);if(editor)break;await new Promise(r=>setTimeout(r,250))}
         if(!editor)throw Error('Sign in to this AI provider, then retry the quiz.');
-        const responseSelector=location.hostname.includes('gemini')?'message-content,.model-response-text':location.hostname==='claude.ai'?'[class*=font-claude-message]':'[data-message-author-role=assistant]';
-        const initial=document.querySelectorAll(responseSelector).length;
+        const isGemini=location.hostname.includes('gemini'),isClaude=location.hostname==='claude.ai';
+        const turnSelector=isGemini?'message-content,.model-response-text':isClaude?'[class*=font-claude-message]':'[data-chatgpt-assistant-response],[data-message-author-role=assistant],[class*="DilResponseRoot"],[class*="response-root"]';
+        const getTurns=()=>{
+          let els=[...document.querySelectorAll(turnSelector)].filter(el=>!el.parentElement?.closest(turnSelector));
+          if(!els.length&&!isGemini&&!isClaude){const b='[data-dil-response],[data-markdown-text-style="assistant-message"],[data-response-body],.markdown';els=[...document.querySelectorAll(b)].filter(el=>!el.parentElement?.closest(b));}
+          return els;
+        };
+        const getTurnText=el=>{const inner=!isGemini&&!isClaude?el.querySelector('[data-dil-response],[data-markdown-text-style="assistant-message"],[data-response-body],.markdown'):null;return (inner||el).innerText.trim()};
+        const initial=getTurns().length;
         await permit();
         editor.focus();
-        if(editor.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(editor,message.prompt)}else{editor.textContent=message.prompt}
-        editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:message.prompt}));
-        await new Promise(r=>setTimeout(r,350));
-        const sendButton=document.querySelector('button[data-testid="send-button"],button[aria-label="Send prompt"],button[aria-label="Send message"],button[aria-label="Send Message"],button[aria-label="Send"],button[aria-label="Submit"],button.send-button');
-        if(!sendButton||sendButton.disabled)throw Error('Could not find an enabled Send button. Check the provider tab.');
+        if(editor.tagName==='TEXTAREA'){
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(editor,message.prompt);
+          editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:message.prompt}));
+        }else{
+          const sel=window.getSelection(),range=document.createRange();
+          range.selectNodeContents(editor);sel.removeAllRanges();sel.addRange(range);
+          const inserted=document.execCommand&&document.execCommand('insertText',false,message.prompt);
+          if(!inserted||!editor.textContent.trim()){
+            editor.textContent=message.prompt;
+            editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:message.prompt}));
+          }
+        }
+        const sendSelector='button[data-testid="send-button"],button[aria-label="Send prompt"],button[aria-label="Send message"],button[aria-label="Send Message"],button[aria-label="Send"],button[aria-label="Submit"],button.send-button';
+        let sendButton=null;
+        for(let n=0;n<16;n++){await new Promise(r=>setTimeout(r,150));const btn=document.querySelector(sendSelector);if(btn&&!btn.disabled){sendButton=btn;break}}
         await permit();
-        sendButton.click();
-        let last='',stable=0;const deadline=Date.now()+120000;
+        if(sendButton){sendButton.click()}else{editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}))}
+        let last='',stable=0;const deadline=Date.now()+180000;
         while(Date.now()<deadline){
-          await new Promise(r=>setTimeout(r,900));
-          const messages=[...document.querySelectorAll(responseSelector)];
+          await new Promise(r=>setTimeout(r,800));
+          const messages=getTurns();
           if(messages.length<=initial)continue;
-          const text=messages.at(-1).innerText.trim();
-          const generating=!!document.querySelector('button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label="Stop"],.streaming');
+          const text=getTurnText(messages.at(-1));
+          const generating=!!document.querySelector('button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label="Stop"],button[aria-label*="Stop" i],.streaming');
           if(text&&text===last&&!generating){if(++stable>=3)return {raw:text}}else stable=0;
           last=text;
         }

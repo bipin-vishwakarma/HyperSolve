@@ -26,12 +26,23 @@ class AnswerTests(unittest.TestCase):
             self.assertIsNone(match_choice(text,QUESTIONS[0]["options"]))
         self.assertIsNone(match_choice("Red",["Red","RED"]))
 
+    def test_matches_smart_quotes_dashes_and_trailing_punctuation(self):
+        opts = ["It's 2–3x faster.", "Option B"]
+        self.assertEqual(match_choice("It’s 2-3x faster", opts), 0)
+        self.assertEqual(match_choice("Option A - It’s 2—3x faster.", opts), 0)
+        self.assertIsNone(match_choice("faster", opts))
+
     def test_duplicate_and_unknown_ids_rejected(self):
         for text in ('{"1":"Red","Q1":"Blue sky"}','{"1":"Red","1":"Blue sky"}'):
             with self.assertRaises(ValueError):
                 parse_answers(text)
         result=validate_answers('{"2":"Red"}',QUESTIONS)
         self.assertEqual(result[0]["status"],"review")
+
+    def test_extracts_wrapped_json_from_provider_prose(self):
+        wrapped='ChatGPT said:\n\n```json\n{"1":"Red"}\n```'
+        self.assertEqual(parse_answers(wrapped),{"1":"Red"})
+        self.assertEqual(validate_answers('ChatGPT said:\n\n{"1":"Red"}',QUESTIONS)[0]["option"],1)
 
     def test_model_uncertainty_is_not_clicked(self):
         result=validate_answers('{"1":{"answer":"Red","needs_review":true,"reason":"Unclear"}}',QUESTIONS)

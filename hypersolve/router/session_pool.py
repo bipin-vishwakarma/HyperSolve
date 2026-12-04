@@ -33,6 +33,22 @@ class SessionPool:
                     providers["claude"].append(page)
         return providers
 
+    async def ensure_default_provider(self, url: str = "https://chatgpt.com/") -> Optional[Page]:
+        """Open a background provider tab in the connected browser if none exists."""
+        providers = await self.get_active_providers()
+        for pages in providers.values():
+            if pages:
+                return pages[0]
+        if not self.browser or not self.browser.contexts:
+            return None
+        try:
+            page = await self.browser.contexts[0].new_page()
+            await page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            return page
+        except Exception as e:
+            print(f"[SESSION POOL] Could not open provider tab: {e}")
+            return None
+
     async def query_chatgpt_background(
         self, page: Page, prompt: str, image_path: Optional[str] = None, timeout_seconds: int = 120, expected_count: int = 1
     ) -> Optional[str]:
@@ -60,11 +76,40 @@ class SessionPool:
 
             await textarea.first.wait_for(state='visible', timeout=8000)
 
-            # Record existing assistant turns before sending prompt
-            initial_count = await page.evaluate(r"""() => {
-                const els = document.querySelectorAll('[class*="DilResponseRoot"], [class*="response-root"], [data-message-author-role="assistant"], div.markdown');
+            count_js = r"""() => {
+                const turnSel = '[data-chatgpt-assistant-response], [data-message-author-role="assistant"], [class*="DilResponseRoot"], [class*="response-root"], div[class*="agent-turn"]';
+                let els = Array.from(document.querySelectorAll(turnSel)).filter(el => !el.parentElement?.closest(turnSel));
+                if (els.length === 0) {
+                    const bodySel = '[data-dil-response], [data-markdown-text-style="assistant-message"], [data-response-body], .markdown';
+                    els = Array.from(document.querySelectorAll(bodySel)).filter(el => !el.parentElement?.closest(bodySel));
+                }
                 return els.length;
-            }""")
+            }"""
+
+            extract_js = r"""(initialCount) => {
+                const turnSel = '[data-chatgpt-assistant-response], [data-message-author-role="assistant"], [class*="DilResponseRoot"], [class*="response-root"], div[class*="agent-turn"]';
+                let els = Array.from(document.querySelectorAll(turnSel)).filter(el => !el.parentElement?.closest(turnSel));
+                if (els.length === 0) {
+                    const bodySel = '[data-dil-response], [data-markdown-text-style="assistant-message"], [data-response-body], .markdown';
+                    els = Array.from(document.querySelectorAll(bodySel)).filter(el => !el.parentElement?.closest(bodySel));
+                }
+                if (els.length > initialCount) {
+                    const latest = els[els.length - 1];
+                    const inner = latest.querySelector('[data-dil-response], [data-markdown-text-style="assistant-message"], [data-response-body], .markdown');
+                    return (inner || latest).innerText;
+                }
+                const codeEls = Array.from(document.querySelectorAll('pre, code, [class*="TextBase"]'));
+                if (els.length === 0) {
+                    for (let i = codeEls.length - 1; i >= 0; i--) {
+                        const t = codeEls[i].innerText;
+                        if (t && t.includes('{') && t.includes('}')) return t;
+                    }
+                }
+                return null;
+            }"""
+
+            # Record existing assistant turns before sending prompt
+            initial_count = await page.evaluate(count_js)
 
             # Optional image upload via file input
             if image_path and os.path.isfile(image_path):
@@ -77,86 +122,47 @@ class SessionPool:
             target_editor = textarea.first
             await target_editor.click()
             await target_editor.fill(prompt)
-            await asyncio.sleep(0.4)
 
-            # Click send button if present, else press Enter
             send_btn = page.locator('button[data-testid="send-button"], button[aria-label*="Send" i]').first
-            if await send_btn.count() > 0 and await send_btn.is_enabled():
-                await send_btn.click()
-            else:
+            sent = False
+            for _ in range(10):
+                await asyncio.sleep(0.2)
+                if await send_btn.count() > 0 and await send_btn.is_enabled():
+                    await send_btn.click()
+                    sent = True
+                    break
+            if not sent:
                 await target_editor.press('Enter')
 
-            # Wait for generation to start
+            # Wait for generation to start and complete within one bounded deadline
             stop_selector = 'button[data-testid="stop-button"], button[aria-label*="Stop" i]'
-            generation_active = False
-            for _ in range(12):
+            start_t = asyncio.get_running_loop().time()
+            deadline = start_t + timeout_seconds
+            for _ in range(16):
+                if await page.locator(stop_selector).count() > 0 or (await page.evaluate(count_js)) > initial_count:
+                    break
                 await asyncio.sleep(0.5)
-                if await page.locator(stop_selector).count() > 0:
-                    generation_active = True
-                    break
-                curr_count = await page.evaluate(r"""() => {
-                    const els = document.querySelectorAll('[class*="DilResponseRoot"], [class*="response-root"], [data-message-author-role="assistant"], div.markdown');
-                    return els.length;
-                }""")
-                if curr_count > initial_count:
-                    generation_active = True
-                    break
 
-            # Wait for stop button to disappear if generation is underway
-            if generation_active:
-                try:
-                    await page.wait_for_selector(
-                        stop_selector,
-                        state='hidden',
-                        timeout=timeout_seconds * 1000
-                    )
-                except Exception:
-                    pass
-
-            # Poll until full batch JSON is found or response stabilizes
+            # Poll until full batch JSON is found or response stabilizes after streaming ends
             last_text = ""
             stable_ticks = 0
-            start_t = asyncio.get_event_loop().time()
-            while (asyncio.get_event_loop().time() - start_t) < timeout_seconds:
+            while asyncio.get_running_loop().time() < deadline:
                 is_still_generating = await page.locator(stop_selector).count() > 0
-
-                txt = await page.evaluate(r"""() => {
-                    const selectors = [
-                        '[class*="DilResponseRoot"]',
-                        '[class*="response-root"]',
-                        '[data-message-author-role="assistant"]',
-                        'div[class*="agent-turn"]',
-                        '.markdown'
-                    ];
-                    for (const sel of selectors) {
-                        const els = Array.from(document.querySelectorAll(sel));
-                        if (els.length > 0) {
-                            return els[els.length - 1].innerText;
-                        }
-                    }
-                    const codeEls = Array.from(document.querySelectorAll('pre, code, [class*="TextBase"]'));
-                    for (let i = codeEls.length - 1; i >= 0; i--) {
-                        const t = codeEls[i].innerText;
-                        if (t && t.includes('{') && t.includes('}')) return t;
-                    }
-                    return null;
-                }""")
+                txt = await page.evaluate(extract_js, initial_count)
 
                 if txt:
                     clean_txt = txt.strip()
-                    # Check if valid JSON contains all expected question keys
                     if expected_count > 0:
                         json_match = re.search(r'\{[\s\S]*\}', clean_txt)
                         if json_match:
                             try:
                                 cleaned = re.sub(r',\s*\}', '}', json_match.group(0))
                                 parsed = json.loads(cleaned)
-                                if isinstance(parsed, dict) and len(parsed) >= expected_count:
+                                if isinstance(parsed, dict) and len(parsed) >= expected_count and not is_still_generating:
                                     return clean_txt
                             except Exception:
                                 pass
 
-                    # If generation is no longer active, wait for text stabilization
                     if not is_still_generating:
                         if clean_txt == last_text:
                             stable_ticks += 1

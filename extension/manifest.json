@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "HyperSolve Browser Companion",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Detect quizzes, confirm solving, and manage an independent agent for each tab.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmRK8dP3pMPR2As4yVK0fe/SBNNmbQbWOzMDMlKAuIHo98GRxnEHw0CTwJw4n934i3MNkGxypD3GEg9HmX7U7CRFNHgyjKeirz0YK2HWhJAWJyxfBMe5fNfw3ryxa4D3hxeW5If5n7x0wCO2M+QZlsEJT73GJ20RroFVczUFBdhJnEVVpH1p3JhYyNM/qK5E9JjEAQ8JR6baXyErN3uj6EtQwbn3TzbW+MxUM0nwRFZZ6B1owVv+SdwrOgHQkrKBemaTKound+vsn9PGJXJAzFvcGR8qbtqZ2BaDL5+isZZkiuuSfrOniui5UMfTLaHEY8luGHGkABek65wd4/mNAAwIDAQAB",
   "permissions": [

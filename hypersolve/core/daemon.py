@@ -139,10 +139,15 @@ class HyperSolveDaemon:
         # Active assessment detected
         self._monitoring_announced = False
 
-        # Check AI provider availability
+        # Check AI provider availability (auto-open ChatGPT in the workspace browser if none is open)
         providers = await self.brain_router.session_pool.get_active_providers() if self.brain_router and self.brain_router.session_pool else {}
         has_ai = any(len(p) > 0 for p in providers.values())
         has_api_key = bool(os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY"))
+
+        if not has_ai and not has_api_key and self.brain_router and self.brain_router.session_pool:
+            await self.brain_router.session_pool.ensure_default_provider()
+            providers = await self.brain_router.session_pool.get_active_providers()
+            has_ai = any(len(p) > 0 for p in providers.values())
 
         if not has_ai and not has_api_key:
             self._emit("error", "No AI provider available. Open and sign in to ChatGPT, Gemini, or Claude.")
