@@ -24,7 +24,7 @@
         panel.setAttribute('aria-label', 'HyperSolve session controls');
         panel.innerHTML = `
             <header tabindex="0" aria-label="Move overlay with arrow keys or drag">
-                <span class="brand"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5" width="17" height="15" rx="3"/><path d="M7 5V3h14v14M7 13l3 3 6-6"/></svg>HyperSolve</span>
+                <span class="brand"><span class="dot pulse" aria-hidden="true"></span>HyperSolve</span>
                 <button type="button" class="collapse" aria-expanded="true">Collapse</button>
             </header>
             <div class="status">
@@ -74,6 +74,13 @@
             const harvest = /SURVEY|HARVEST/.test(state.status);
             const solve = /AI|SOLV/.test(state.status) && !state.error;
             const complete = /COMPLETE/.test(state.status);
+            const dot = $('.dot');
+            dot.className = 'dot';
+            if (state.paused) dot.classList.add('paused');
+            else if (state.error) dot.classList.add('warn');
+            else if (complete) dot.classList.add('done');
+            else if (!state.stopped) dot.classList.add('pulse');
+            panel.classList.toggle('busy', (solve || harvest) && !state.stopped && !state.paused && !state.error);
             $('.phase').textContent = state.paused ? 'Paused' : state.error ? 'Needs attention' : state.stopped ? (complete ? 'Completed' : 'Stopped') : harvest ? 'Harvesting questions' : solve ? 'Solving' : complete ? 'Completed' : /INJECT|SELECT/.test(state.status) ? 'Selecting answers' : state.status;
             const page = /P\.(\d+)/.exec(state.status);
             $('.message').textContent = state.error || (state.paused ? 'No further page actions until you resume.' : state.stopped ? (complete ? 'Review the selected answers in your browser.' : 'Session stopped. Your page has been left open.') : harvest ? `Reading ${page ? 'page ' + page[1] : 'questions'} from this quiz.` : solve ? 'Waiting for the AI response…' : complete ? 'Review the selected answers in your browser.' : 'Session is running on this tab.');

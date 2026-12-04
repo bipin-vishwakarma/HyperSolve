@@ -110,7 +110,7 @@ async function run(a){
     if(!unanswered.length){
       const solved=await native('control',{id:a.id,action:'skip_solved'});
       const saved=(await chrome.storage.local.get('solvedScopes')).solvedScopes||{};
-      saved[a.scope]=Date.now();await chrome.storage.local.set({solvedScopes:saved});
+      saved[a.scope]=a.digest||Date.now();await chrome.storage.local.set({solvedScopes:saved});
       await notify(a,solved);return;
     }
     await checkpoint(a);
@@ -141,7 +141,7 @@ async function run(a){
     }
     await checkpoint(a);await native('report',{id:a.id,selected:[],failed:[],finish:true});
     const saved=(await chrome.storage.local.get('solvedScopes')).solvedScopes||{};
-    saved[a.scope]=Date.now();await chrome.storage.local.set({solvedScopes:saved});
+    saved[a.scope]=a.digest||Date.now();await chrome.storage.local.set({solvedScopes:saved});
     await notify(a,await native('get',{id:a.id}));
   }catch(error){
     await native('progress',{id:a.id,phase:'error',detail:error.message}).catch(()=>{});
@@ -206,10 +206,12 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       if(!monitoring)return {};
       if(!message.force){
         const saved=(await chrome.storage.local.get('solvedScopes')).solvedScopes||{};
-        if(saved[message.summary.scope])return {};
+        const prevSolved=saved[message.summary.scope];
+        if(prevSolved&&(prevSolved===message.summary.digest||!message.summary.digest))return {};
       }
-      const old=agents.get(tab);if(old&&(!terminal.has(old.job?.phase)||old.scope===message.summary.scope))return {job:old.job};
-      const a={id:crypto.randomUUID(),tab,document:message.document,scope:message.summary.scope,origin:new URL(sender.tab.url).origin};
+      const old=agents.get(tab);
+      if(old&&(!terminal.has(old.job?.phase)||(old.scope===message.summary.scope&&old.digest===message.summary.digest)))return {job:old.job};
+      const a={id:crypto.randomUUID(),tab,document:message.document,scope:message.summary.scope,digest:message.summary.digest||'',origin:new URL(sender.tab.url).origin};
       if(new URL(message.summary.url).origin!==a.origin)throw Error('Quiz origin changed');
       a.job=await native('detect',{...message.summary,id:a.id,tab,document:a.document});agents.set(tab,a);await persist();return {job:a.job};
     }

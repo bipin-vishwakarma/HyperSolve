@@ -1,3 +1,11 @@
+# 3.2.1 — Minimal animated quiz-prompt overlay & auto-wait for next
+
+- Hide the companion overlay completely during passive monitoring on non-quiz pages instead of leaving a static monitoring card on screen.
+- Pop in a minimal, spring-animated frosted prompt card only when a quiz is detected, asking the user (`Solve for me`) before solving.
+- Add animated live status dot, shimmer progress bar, collapsible answers drawer, and smooth 6-second auto-dismiss (`Wait for next`) after completing or stopping an MCQ so the screen clears automatically while waiting for the next quiz.
+- Support SPA / same-tab next-quiz transitions via structural quiz digest tracking (`hashDigest`) and route listeners (`popstate` / `hashchange` / URL check) without reshowing already-solved quizzes.
+- Upgrade the Workspace Chrome overlay (`styles.css` & `overlay.js`) with the matching minimal animated frosted glass card aesthetic.
+
 # 3.2.0 — Smart quiz intelligence, already-solved detection, and zero-stuck engine
 
 - Skip already-solved, read-only (`review.php` / disabled), and all-saved `summary.php` quizzes, and solve only unanswered questions on partially completed quizzes.

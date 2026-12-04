@@ -8,7 +8,7 @@ The app opens to a native **Browser manager** with observed counts for working a
 
 ### Everyday Chrome and Edge (3.0)
 
-1. Install `HyperSolve-Setup-v3.2.0.exe` and open the manager. The installer registers its native bridge for your Windows account.
+1. Install `HyperSolve-Setup-v3.2.1.exe` and open the manager. The installer registers its native bridge for your Windows account.
 2. In **Manager**, click **Open extension folder**. Open `chrome://extensions` or `edge://extensions`, enable Developer mode, choose **Load unpacked**, and select that `browser-extension` folder. This is a one-time manual setup. HyperSolve does not change browser security settings or install an extension silently.
 3. Open the companion popup and choose **Connect Windows manager**. Reload existing quiz/provider tabs once if needed. Detection starts automatically on supported HTTP/HTTPS pages, including newly opened tabs. Internal pages, cross-origin embedded quizzes, and incognito are not monitored.
 4. A visible glass panel reports **Quiz detected**, visible question count, and a total when exposed by the page. Choose **Start solving**, or approve the row in Windows. Detection sends only page metadata/counts to Windows; questions go to AI only after approval.
@@ -51,7 +51,7 @@ In **Connections → Saved workspace**, choose **Save workspace** to snapshot op
 
 ## Install
 
-Use `HyperSolve-Setup-v3.2.0.exe` from a built release or `dist_installer/`. Python, the native bridge, and the unpacked companion are bundled; a companion ZIP is also built. Install is per-user and does not require administrator access. Start Menu shortcuts and uninstall support are included; Desktop and Windows-login shortcuts are optional.
+Use `HyperSolve-Setup-v3.2.1.exe` from a built release or `dist_installer/`. Python, the native bridge, and the unpacked companion are bundled; a companion ZIP is also built. Install is per-user and does not require administrator access. Start Menu shortcuts and uninstall support are included; Desktop and Windows-login shortcuts are optional.
 
 New browser profiles and logs live under `%LOCALAPPDATA%\HyperSolve`. A source checkout reuses its existing `chrome_profile` when present. Updates and uninstall preserve browser data. No profile, cookies, credentials, or local logs belong in a release artifact.
 

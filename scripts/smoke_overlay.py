@@ -48,7 +48,7 @@ async def main():
             await page.goto(base + '/quiz?page=0')
             waiting = asyncio.Event()
             release = asyncio.Event()
-            async def solve(*args):
+            async def solve(*args, **kwargs):
                 waiting.set()
                 await release.wait()
                 return {"1":"Second","2":"First"}, 'Local stub AI'

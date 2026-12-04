@@ -2,10 +2,11 @@
   if(window.top!==window)return;
   const providerHosts=['chatgpt.com','chat.openai.com','gemini.google.com','claude.ai'];
   if(providerHosts.includes(location.hostname)){ setupProvider(); return; }
-  const documentId=crypto.randomUUID();let session=null,scanTimer=null,monitoring=true,lastDetection='',captureCache=[];
+  const documentId=crypto.randomUUID();let session=null,scanTimer=null,monitoring=true,lastDetection='',captureCache=[],lastHref=location.href;
   const send=message=>chrome.runtime.sendMessage({...message,document:documentId});
   const normal=s=>String(s||'').replace(/\s+/g,' ').trim();
   const signature=q=>JSON.stringify([normal(q.text),q.options.map(o=>normal(o.text))]);
+  const hashDigest=str=>{let h1=0x811c9dc5,h2=0x01000193;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,0x01000193);h2=Math.imul(h2^(c>>>1),0x85ebca6b)}return `${(h1>>>0).toString(16)}-${(h2>>>0).toString(16)}`};
   const scope=()=>{const u=new URL(location.href);u.searchParams.delete('page');if(!u.hash.startsWith('#/')&&!u.hash.startsWith('#!'))u.hash='';return u.href};
   const evidence=()=>!!document.querySelector('.qcard .qtext,.que .qtext,.question .question_text,[data-question-id]')||((/\b(quiz|assessment|exam|practice test)\b/i.test(document.title)||/(?:^|[\/_.-])(quiz|assessment|exam|test)(?:[\/_.-]|$)/i.test(location.pathname))&&!!document.querySelector('.question,.question-container,[role=listitem]'));
   const capture=()=>{
@@ -13,7 +14,8 @@
     captureCache=parsed;
     const navigation=[...document.querySelectorAll('button,input[type=submit],a')].find(el=>/^(next|next page|next question)$/i.test(normal(el.value||el.textContent))&&!el.disabled&&el.getBoundingClientRect().width>0);
     const total=document.querySelectorAll('.qnbutton,[data-question-number]').length;
-    return {url:location.href,title:document.title,document:documentId,scope:scope(),questions:parsed.map(q=>({localId:q.dom_id,text:q.text,options:q.options.map(o=>o.text),question_type:q.question_type||'single',is_answered:!!q.is_answered,signature:signature(q)})),hasNext:!!navigation,total:total>=parsed.length&&total>0?total:null};
+    const questions=parsed.map(q=>({localId:q.dom_id,text:q.text,options:q.options.map(o=>o.text),question_type:q.question_type||'single',is_answered:!!q.is_answered,signature:signature(q)}));
+    return {url:location.href,title:document.title,document:documentId,scope:scope(),digest:hashDigest(JSON.stringify(questions.map(q=>q.signature))),questions,hasNext:!!navigation,total:total>=parsed.length&&total>0?total:null};
   };
   const panel=globalThis.HyperSolvePanel(async(action,state)=>{
     if(action==='focus'){const q=[...document.querySelectorAll('[data-hypersolve-id]')].find(el=>el.dataset.hypersolveId===state.focusId);if(q)q.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return}
@@ -29,10 +31,14 @@
     if(!data.questions.length)return;
     if(!force&&!data.hasNext&&data.questions.every(q=>q.is_answered))return;
     const key=JSON.stringify([data.scope,data.questions.map(q=>q.signature)]);
-    if(lastDetection===key)return;lastDetection=key;
-    try{const reply=await send({type:'detected',summary:{url:data.url,title:data.title,visible:data.questions.length,total:data.total,scope:data.scope},force});if(reply?.job)render(reply.job);else if(reply?.error){panel.render({mode:'error',detail:reply.error,connected:false})}}catch{panel.render({mode:'error',detail:'Browser companion disconnected. Reload this tab after reconnecting.'})}
+    if(lastDetection===key&&!force)return;lastDetection=key;
+    try{const reply=await send({type:'detected',summary:{url:data.url,title:data.title,visible:data.questions.length,total:data.total,scope:data.scope,digest:data.digest},force});if(reply?.job)render(reply.job);else if(reply?.error){panel.render({mode:'error',detail:reply.error,connected:false})}}catch{panel.render({mode:'error',detail:'Browser companion disconnected. Reload this tab after reconnecting.'})}
   }
-  const observer=new MutationObserver(()=>{clearTimeout(scanTimer);scanTimer=setTimeout(scan,600)});
+  const onRouteChange=()=>{if(location.href!==lastHref){lastHref=location.href;lastDetection='';clearTimeout(scanTimer);scanTimer=setTimeout(()=>scan(),350)}};
+  addEventListener('popstate',onRouteChange);
+  addEventListener('hashchange',onRouteChange);
+  setInterval(onRouteChange,1000);
+  const observer=new MutationObserver(()=>{if(location.href!==lastHref){lastHref=location.href;lastDetection='';}clearTimeout(scanTimer);scanTimer=setTimeout(()=>scan(),600)});
   observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true});
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     if(sender.id!==chrome.runtime.id)return;
