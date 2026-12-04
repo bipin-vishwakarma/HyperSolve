@@ -153,7 +153,7 @@ class EngineWorker(QThread):
             with self._lock:
                 self._loop = self._task = None
             return
-        daemon = HyperSolveDaemon(cdp_url=self.cdp_url, target_url=None if self.auto_detect else self.target_url, target_id=self.target_id, on_event=self.event.emit)
+        daemon = HyperSolveDaemon(cdp_url=self.cdp_url, target_url=None if self.auto_detect else self.target_url, target_id=self.target_id, on_event=self.event.emit, ask_before_solve=self.auto_detect)
         try:
             await daemon.start()
         except asyncio.CancelledError:

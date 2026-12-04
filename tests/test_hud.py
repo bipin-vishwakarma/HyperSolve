@@ -85,3 +85,18 @@ class OverlayTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(HUDInjector,"finish",new=AsyncMock()) as finish:
             await controls.finish()
             self.assertEqual(finish.await_count,2)
+
+    async def test_request_approval_resolves_approve_and_ignore(self):
+        controls = OverlayControls()
+        controls.owner = MagicMock(done=lambda:False)
+        page = MagicMock(is_closed=lambda:False, url="https://lms.test/quiz")
+        controls.pages.add(page)
+        with patch.object(HUDInjector,"set_paused",new=AsyncMock()), patch.object(HUDInjector,"reset",new=AsyncMock()), patch.object(HUDInjector,"ask_permission",new=AsyncMock()) as ask:
+            waiter = asyncio.create_task(controls.request_approval(page, 4))
+            await asyncio.sleep(0)
+            ask.assert_awaited_once_with(page, 4)
+            bad = await controls.handle({"page":object()}, "approve")
+            self.assertFalse(bad["accepted"])
+            good = await controls.handle({"page":page}, "approve")
+            self.assertTrue(good["accepted"])
+            self.assertEqual(await asyncio.wait_for(waiter, 1), "approve")

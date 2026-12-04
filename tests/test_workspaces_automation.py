@@ -213,6 +213,7 @@ class BrowserAutomationTests(unittest.IsolatedAsyncioTestCase):
                  patch("hypersolve.core.daemon.GhostShield.arm", new=AsyncMock()), \
                  patch.object(daemon.overlay_controls, "attach", new=AsyncMock()), \
                  patch("hypersolve.core.daemon.HUDInjector.update_stats", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.complete_watch", new=AsyncMock()), \
                  patch("hypersolve.core.daemon.HUDInjector.start_scan", new=AsyncMock()):
                 await daemon._solve_quiz_tab(page)
             daemon.brain_router.solve_batch.assert_not_awaited()
@@ -230,6 +231,7 @@ class BrowserAutomationTests(unittest.IsolatedAsyncioTestCase):
                  patch("hypersolve.core.daemon.GhostShield.arm", new=AsyncMock()), \
                  patch.object(daemon.overlay_controls, "attach", new=AsyncMock()), \
                  patch("hypersolve.core.daemon.HUDInjector.update_stats", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.complete_watch", new=AsyncMock()), \
                  patch("hypersolve.core.daemon.HUDInjector.start_scan", new=AsyncMock()), \
                  patch("hypersolve.core.daemon.HUDInjector.lock_answer", new=AsyncMock()), \
                  patch("hypersolve.core.daemon.SyntheticInjector.select_option", new=AsyncMock(return_value=True)):

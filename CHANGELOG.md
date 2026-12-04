@@ -1,3 +1,11 @@
+# 3.2.2 — Smooth anti-flicker overlays, Watch permission prompt, and minimal monitoring pill
+
+- Play the pop-in entrance animation only on initial mount (`reset` / `askPermission`) rather than replaying `popIn` on every question page navigation (`Page 2..N`).
+- Replace full `dot.className` overwrites with incremental `classList.toggle` so the pulsing live status ring never restarts or blinks on progress ticks.
+- Diff `.answers` and `.log` updates before mutating DOM children, keep default top-right anchoring stable across text updates without horizontal jitter, and reduce Chromium backdrop-blur compositor flashing during page loads.
+- Ask for user confirmation (`Solve for me` / `Skip`) when Workspace **Automatic quiz detection** detects a quiz before sending questions to AI (`ask_before_solve`).
+- Transition smoothly after MCQ completion into a minimal animated monitoring capsule pill (`Waiting for next`) across both Workspace Chrome and Chrome/Edge Companion.
+
 # 3.2.1 — Minimal animated quiz-prompt overlay & auto-wait for next
 
 - Hide the companion overlay completely during passive monitoring on non-quiz pages instead of leaving a static monitoring card on screen.

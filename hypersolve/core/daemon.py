@@ -44,12 +44,15 @@ class HyperSolveDaemon:
         target_url: Optional[str] = None,
         target_id: Optional[str] = None,
         on_event: Optional[Callable[[str, object], None]] = None,
+        ask_before_solve: bool = False,
     ):
         self.browser_manager = BrowserManager(cdp_url)
         self.heartbeat: Optional[HeartbeatDaemon] = None
         self.brain_router: Optional[BrainRouter] = None
         self.attempt_store = SolvedAttemptStore()
         self.completed_attempts: Set[str] = set()
+        self.skipped_attempts: Set[str] = set()
+        self.ask_before_solve = ask_before_solve
         self._monitoring_announced: bool = False
         self.on_status_change = on_status_change
         self.on_target_attached = on_target_attached
@@ -133,6 +136,7 @@ class HyperSolveDaemon:
                 p for p in quiz_tabs
                 if not p.is_closed()
                 and self._get_attempt_id(p.url) not in self.completed_attempts
+                and self._get_attempt_id(p.url) not in self.skipped_attempts
                 and (self.target_url is not None or not self.attempt_store.is_solved(self._get_attempt_id(p.url)))
             ]
             if active_quizzes:
@@ -170,8 +174,21 @@ class HyperSolveDaemon:
             if quiz_page.is_closed():
                 continue
             attempt_id = self._get_attempt_id(quiz_page.url)
-            if attempt_id and attempt_id in self.completed_attempts:
+            if attempt_id and (attempt_id in self.completed_attempts or attempt_id in self.skipped_attempts):
                 continue
+            if self.ask_before_solve and self.target_url is None:
+                preview_questions = await self._safe_parse(quiz_page)
+                if not preview_questions:
+                    continue
+                self._emit("status", f"Quiz detected ({len(preview_questions)} visible) — waiting for your approval…")
+                decision = await self.overlay_controls.request_approval(quiz_page, len(preview_questions))
+                if decision == "ignore":
+                    if attempt_id:
+                        self.skipped_attempts.add(attempt_id)
+                    await HUDInjector.enter_monitoring(quiz_page, "Waiting for next")
+                    continue
+                if decision != "approve":
+                    continue
             await self._solve_quiz_tab(quiz_page)
             if self.target_url:
                 return
@@ -352,6 +369,8 @@ class HyperSolveDaemon:
                 break
         brain_summary = " + ".join(brains) if brains else "Already answered"
         await HUDInjector.update_stats(page, total_done, total_seen, status="ALL COMPLETE", brain=brain_summary)
+        if self.target_url is None:
+            await HUDInjector.complete_watch(page)
         self._emit("complete", {"done": total_done, "total": total_seen, "brain": brain_summary})
         if attempt_id:
             self.completed_attempts.add(attempt_id)
@@ -493,6 +512,8 @@ class HyperSolveDaemon:
             msg = f"All {done_count} questions are already answered — skipped solving."
             self._emit("status", msg)
             await HUDInjector.update_stats(page, done_count, done_count, status="ALL COMPLETE", brain="Already answered")
+            if self.target_url is None:
+                await HUDInjector.complete_watch(page)
             self._emit("complete", {"done": done_count, "total": done_count, "brain": "Already answered"})
             if attempt_id:
                 self.completed_attempts.add(attempt_id)
@@ -637,6 +658,8 @@ class HyperSolveDaemon:
                 break
 
         await HUDInjector.update_stats(page, total_injected + total_verified, len(harvested_questions), status="ALL COMPLETE", brain=brain_used)
+        if self.target_url is None:
+            await HUDInjector.complete_watch(page)
         self._emit("complete", {"done": total_injected + total_verified,
                                 "total": len(harvested_questions), "brain": brain_used})
         if attempt_id:

@@ -17,12 +17,12 @@
         position:fixed;top:20px;right:20px;width:min(336px,calc(100vw - 24px));
         max-height:calc(100vh - 24px);overflow:hidden;display:flex;flex-direction:column;
         pointer-events:auto;border:1px solid rgba(226,232,240,.95);border-radius:16px;
-        background:rgba(255,255,255,.94);backdrop-filter:blur(22px) saturate(150%);
+        background:rgba(255,255,255,.97);backdrop-filter:blur(10px);
         box-shadow:0 20px 44px -12px rgba(15,23,42,.18),0 4px 12px -2px rgba(15,23,42,.06),0 0 0 1px rgba(15,23,42,.03);
         transform-origin:top right;
-        animation:popIn 260ms cubic-bezier(.22,1,.36,1) both;
         transition:width 220ms cubic-bezier(.22,1,.36,1),border-radius 220ms ease,box-shadow 220ms ease;
       }
+      .panel.entering{animation:popIn 240ms cubic-bezier(.22,1,.36,1) both}
       .panel.waiting{display:none!important}
       .panel.leaving{animation:popOut 210ms cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
       @keyframes popIn{from{opacity:0;transform:translateY(-10px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
@@ -50,6 +50,15 @@
       .dot.paused{background:#d97706}
       .dot.done{background:#16a34a}
       .dot.warn{background:#be123c}
+      .dot.watch{background:#3759dc}
+      .dot.watch::after{animation:pulseRing 2.1s cubic-bezier(.2,0,.2,1) infinite}
+      .panel.monitoring{width:auto!important;min-width:214px;border-radius:999px}
+      .panel.monitoring .body,.panel.monitoring .footer,.panel.monitoring .auto-bar{display:none!important}
+      .panel.monitoring header{padding:8px 13px;border-bottom:0;gap:8px}
+      .panel.monitoring .phase-mini{display:inline-block}
+      .panel.monitoring .close-pill{display:inline-flex}
+      .close-pill{display:none;background:transparent;border:0;border-radius:999px;padding:2px 6px;font-size:13px;line-height:1;color:#94a3b8;cursor:pointer}
+      .close-pill:hover{background:#f1f5f9;color:#0f172a}
       .brand{font-weight:700;font-size:13.5px;flex:1;letter-spacing:-.2px;display:flex;align-items:center;gap:7px;min-width:0}
       .phase-mini{display:none;font-size:11.5px;font-weight:500;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -161,8 +170,9 @@
     panel.innerHTML = `
       <header tabindex="0" aria-label="Drag or use arrow keys to move HyperSolve">
         <span class="dot pulse" aria-hidden="true"></span>
-        <span class="brand">HyperSolve<span class="phase-mini">Waiting</span></span>
+        <span class="brand">HyperSolve<span class="phase-mini">Waiting for next</span></span>
         <button class="collapse" type="button" aria-expanded="true">Collapse</button>
+        <button class="close-pill" type="button" aria-label="Hide monitoring pill" title="Hide">×</button>
       </header>
       <div class="body">
         <div class="head-row">
@@ -197,10 +207,13 @@
     let state = { mode: 'monitor', answers: [] };
     let compact = false;
     let previousMode = '';
+    let previousPhase = '';
     let answerKey = '';
     let hideTimer = null;
     let hovered = false;
     let userDismissedKey = '';
+
+    panel.addEventListener('animationend', () => panel.classList.remove('entering', 'leaving'));
 
     const clearHide = () => {
       if (hideTimer) {
@@ -221,7 +234,7 @@
       panel.classList.toggle('compact', compact);
       $('.collapse').textContent = compact ? 'Expand' : 'Collapse';
       $('.collapse').setAttribute('aria-expanded', String(!compact));
-      if (!panel.classList.contains('waiting')) {
+      if (!panel.classList.contains('waiting') && panel.style.left) {
         const r = panel.getBoundingClientRect();
         if (r.width) move(r.left, r.top);
       }
@@ -244,23 +257,36 @@
       }, 200);
     };
 
+    const enterMonitoringPill = () => {
+      clearHide();
+      if (panel.classList.contains('waiting')) return;
+      panel.classList.add('monitoring');
+      panel.classList.remove('compact', 'leaving', 'auto-wait');
+      $('.phase-mini').textContent = 'Waiting for next';
+      const dot = $('.dot');
+      dot.classList.remove('paused', 'done', 'warn', 'pulse');
+      dot.classList.add('watch');
+      $('.collapse').textContent = state.answers?.length ? 'Results' : 'Expand';
+      $('.collapse').setAttribute('aria-expanded', 'false');
+    };
+
     const scheduleWait = ms => {
       clearHide();
       if (hovered || $('.answers-wrap').open) return;
       panel.style.setProperty('--wait-ms', `${ms}ms`);
       panel.classList.add('auto-wait');
       hideTimer = setTimeout(() => {
-        if (!hovered && !$('details.answers-wrap').open) tuckAway(true);
+        if (!hovered && !$('details.answers-wrap').open) enterMonitoringPill();
       }, ms);
     };
 
-    const showPanel = () => {
+    const showPanel = (animate = true) => {
       const wasHidden = panel.classList.contains('waiting');
       panel.classList.remove('waiting', 'leaving');
-      if (wasHidden) {
-        panel.style.animation = 'none';
-        void panel.offsetWidth;
-        panel.style.animation = '';
+      if (wasHidden && animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        panel.classList.add('entering');
+      } else {
+        panel.classList.remove('entering');
       }
     };
 
@@ -290,7 +316,17 @@
     });
 
     $('.collapse').addEventListener('click', e => {
-      if (e.isTrusted) compactTo(!compact);
+      if (!e.isTrusted) return;
+      if (panel.classList.contains('monitoring')) {
+        clearHide();
+        panel.classList.remove('monitoring');
+        compactTo(false);
+        return;
+      }
+      compactTo(!compact);
+    });
+    $('.close-pill').addEventListener('click', e => {
+      if (e.isTrusted) tuckAway(true);
     });
     $('.action').addEventListener('click', e => {
       if (state.mode === 'detected') return action('approve')(e);
@@ -303,8 +339,12 @@
     });
     $('.dismiss').addEventListener('click', e => {
       if (!e.isTrusted) return;
-      userDismissedKey = `${state.mode}:${state.title || ''}:${state.visible || 0}`;
-      tuckAway(true);
+      if (state.mode === 'completed' || state.mode === 'review') {
+        enterMonitoringPill();
+      } else {
+        userDismissedKey = `${state.mode}:${state.title || ''}:${state.visible || 0}`;
+        tuckAway(true);
+      }
     });
     $('.ignore').addEventListener('click', action('ignore'));
     $('.stop').addEventListener('click', action('stop'));
@@ -345,13 +385,13 @@
       );
     });
     new ResizeObserver(() => {
-      if (!panel.classList.contains('waiting')) {
+      if (!panel.classList.contains('waiting') && panel.style.left) {
         const r = panel.getBoundingClientRect();
         if (r.width) move(r.left, r.top);
       }
     }).observe(panel);
     addEventListener('resize', () => {
-      if (!panel.classList.contains('waiting')) {
+      if (!panel.classList.contains('waiting') && panel.style.left) {
         const r = panel.getBoundingClientRect();
         if (r.width) move(r.left, r.top);
       }
@@ -367,11 +407,13 @@
         if (mode === 'monitor') {
           userDismissedKey = '';
           previousMode = mode;
+          previousPhase = '';
           tuckAway(false);
           return;
         }
         if (mode === 'ignored') {
           previousMode = mode;
+          previousPhase = '';
           tuckAway(true);
           return;
         }
@@ -382,7 +424,9 @@
         }
         if (mode !== previousMode) {
           userDismissedKey = '';
-          showPanel();
+          panel.classList.remove('monitoring');
+          const shouldPopIn = mode === 'detected' || previousMode === 'monitor';
+          showPanel(shouldPopIn);
           if (mode !== 'monitor') compactTo(false);
         }
 
@@ -403,11 +447,13 @@
         $('.phase-mini').textContent = phase;
 
         const dot = $('.dot');
-        dot.className = 'dot';
-        if (state.paused) dot.classList.add('paused');
-        else if (mode === 'completed') dot.classList.add('done');
-        else if (mode === 'error' || mode === 'review') dot.classList.add('warn');
-        else if (mode === 'detected' || working) dot.classList.add('pulse');
+        if (!panel.classList.contains('monitoring')) {
+          dot.classList.remove('watch');
+          dot.classList.toggle('paused', !!state.paused);
+          dot.classList.toggle('done', !state.paused && mode === 'completed');
+          dot.classList.toggle('warn', !state.paused && (mode === 'error' || mode === 'review'));
+          dot.classList.toggle('pulse', !state.paused && (mode === 'detected' || working));
+        }
 
         if (mode === 'detected') {
           const n = state.total || state.visible || 0;
@@ -513,10 +559,10 @@
         }
 
         if (mode !== previousMode) {
-          if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          if (phase !== previousPhase && previousPhase && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             $('.phase').animate(
-              [{ opacity: 0.35, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
-              { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' }
+              [{ opacity: 0.45, transform: 'translateY(2px)' }, { opacity: 1, transform: 'none' }],
+              { duration: 160, easing: 'cubic-bezier(.22,1,.36,1)' }
             );
           }
           if (mode === 'completed' || mode === 'review') {
@@ -528,6 +574,7 @@
           }
           previousMode = mode;
         }
+        previousPhase = phase;
       },
       collapse() {
         compactTo(true);

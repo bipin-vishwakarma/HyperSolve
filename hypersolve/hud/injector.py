@@ -50,3 +50,15 @@ class HUDInjector:
     @classmethod
     async def finish(cls, page, error=""):
         await page.evaluate("error => window.__hypersolve?.finish(error)", error)
+
+    @classmethod
+    async def ask_permission(cls, page, visible_count=0):
+        await page.evaluate("n => window.__hypersolve?.askPermission(n)", int(visible_count or 0))
+
+    @classmethod
+    async def enter_monitoring(cls, page, message="Waiting for next"):
+        await page.evaluate("msg => window.__hypersolve?.enterMonitoring(msg)", str(message))
+
+    @classmethod
+    async def complete_watch(cls, page):
+        await page.evaluate("() => window.__hypersolve?.completeWatch()")

@@ -3,13 +3,38 @@
 .panel {
   position: fixed; top: 20px; right: 20px; width: min(338px, calc(100vw - 24px));
   max-height: calc(100vh - 24px); display: flex; flex-direction: column; overflow: hidden;
-  background: rgba(255, 255, 255, .94); backdrop-filter: blur(22px) saturate(150%);
+  background: rgba(255, 255, 255, .97); backdrop-filter: blur(10px);
   border: 1px solid rgba(226, 232, 240, .95); border-radius: 16px;
   box-shadow: 0 20px 44px -12px rgba(15, 23, 42, .18), 0 4px 12px -2px rgba(15, 23, 42, .06), 0 0 0 1px rgba(15, 23, 42, .03);
   pointer-events: auto; transform-origin: top right;
-  animation: popIn 240ms cubic-bezier(.22, 1, .36, 1) both;
   transition: width 220ms cubic-bezier(.22, 1, .36, 1), border-radius 220ms ease;
 }
+.panel.entering { animation: popIn 220ms cubic-bezier(.22, 1, .36, 1) both; }
+.panel.monitoring {
+  width: auto !important; min-width: 204px; border-radius: 999px !important;
+  box-shadow: 0 10px 26px -8px rgba(15, 23, 42, .16), 0 0 0 1px rgba(15, 23, 42, .04);
+}
+.panel.monitoring header { padding: 8px 13px; border-bottom: 0; gap: 8px; }
+.panel.monitoring .status, .panel.monitoring .body, .panel.monitoring .controls, .panel.monitoring .auto-bar { display: none !important; }
+.panel.monitoring .monitor-pill { display: inline-flex; }
+.monitor-pill { display: none; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: #475569; white-space: nowrap; }
+.dot.watch { background: #3759dc; }
+.dot.watch::after { animation: pulseRing 2.1s cubic-bezier(.2, 0, .2, 1) infinite; }
+
+.prompt-actions { display: flex; gap: 7px; padding: 10px 14px; border-top: 1px solid #f1f5f9; background: rgba(248, 250, 252, .94); }
+.prompt-actions button { flex: 1; }
+.prompt-actions .approve {
+  background: linear-gradient(135deg, #3759dc, #2945b5); border-color: #2945b5;
+  color: #ffffff; box-shadow: 0 4px 12px -2px rgba(55, 89, 220, .35);
+}
+.prompt-actions .approve:hover { filter: brightness(1.06); }
+.prompt-actions .skip { color: #64748b; border-color: transparent; background: transparent; flex: 0 0 auto; }
+.prompt-actions .skip:hover { background: #f1f5f9; color: #0f172a; }
+.auto-bar { height: 2px; width: 100%; background: transparent; overflow: hidden; flex: none; }
+.auto-bar-fill { height: 100%; width: 100%; background: #16a34a; transform-origin: left center; display: none; }
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.panel.auto-wait:not(:hover) .auto-bar-fill { display: block; animation: drain 5000ms linear forwards; }
+[hidden] { display: none !important; }
 @keyframes popIn { from { opacity: 0; transform: translateY(-10px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes pulseRing { 0% { transform: scale(.95); opacity: .75; } 70% { transform: scale(2.1); opacity: 0; } 100% { transform: scale(2.1); opacity: 0; } }
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
@@ -70,6 +95,7 @@ progress::-webkit-progress-value { background: #3759dc; border-radius: 999px; tr
   background: #f8fafc; border: 1px solid #f1f5f9; border-radius: 9px; padding: 7px 10px;
   max-height: 60px; overflow: auto; overflow-wrap: anywhere;
 }
+.question:empty { display: none; }
 .answers { list-style: none; margin: 0; padding: 0; max-height: 150px; overflow: auto; }
 .answers li { padding: 7px 0; border-top: 1px solid #f1f5f9; overflow-wrap: anywhere; font-size: 12px; }
 .answers strong {
@@ -90,8 +116,8 @@ progress::-webkit-progress-value { background: #3759dc; border-radius: 999px; tr
 }
 .controls .pause:hover { filter: brightness(1.06); }
 .controls .pause:disabled { background: #e2e8f0; border-color: #cbd5e1; color: #94a3b8; box-shadow: none; }
-.controls .stop { color: #be123c; border-color: #fecdd3; }
-.controls .stop:hover { background: #fff1f2; border-color: #fda4af; }
+.controls .stop, .prompt-actions .stop-prompt { color: #be123c; border-color: #fecdd3; }
+.controls .stop:hover, .prompt-actions .stop-prompt:hover { background: #fff1f2; border-color: #fda4af; }
 details { margin: 8px 0; }
 summary { cursor: pointer; color: #3759dc; font-weight: 600; font-size: 11.5px; }
 .log { margin: 6px 0; padding-left: 18px; max-height: 90px; overflow: auto; color: #64748b; font-size: 11.5px; }
