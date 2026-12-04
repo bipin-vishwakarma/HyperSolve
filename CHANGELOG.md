@@ -1,3 +1,10 @@
+# 3.1.2 — UX audit fixes, Workspace quick actions, and multi-monitor safety
+
+- Fix `Approve & solve` button mnemonic (`&&`) and make the Manager setup card collapsible so nothing clips at `1160x780`.
+- Auto-select awaiting-approval quiz sessions and surface a Workspace banner when Workspace Chrome is connected.
+- Add distinct Manager vs Workspace icons, inline Workspace `Refresh` and `Copy answers` actions, and `Tab detected` status badges in Connections.
+- Add off-screen window clamping on launch/restore, `Center window on main screen`, and AI configuration status in Settings.
+
 # 3.1.1 — shadcn/ui visual polish across desktop, popup, and browser overlays
 
 - Refine PyQt6 desktop palette, hairline slate borders, KPI Bento cards, data table spacing, focus rings, and destructive Stop styling in `dashboard_window.py` and `agent_manager.py`.

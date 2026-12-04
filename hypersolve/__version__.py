@@ -3,7 +3,7 @@ HyperSolve Version and Package Metadata
 """
 
 __title__ = "hypersolve"
-__version__ = "3.1.1"
+__version__ = "3.1.2"
 __author__ = "Bipin Vishwakarma"
 __description__ = "Windows browser assistant"
 __license__ = "MIT"

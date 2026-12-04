@@ -288,6 +288,9 @@ class DesktopTests(unittest.TestCase):
         self.window._engine_event("answer", {"id":1,"answer":"Choice B", "done":1,"total":2})
         self.assertEqual(self.window.question_rows[1].answer_label.text(), "Selected: Choice B")
         self.assertEqual(self.window.progress.value(), 50)
+        self.assertTrue(self.window.copy_answers_button.isEnabled())
+        self.window._copy_all_answers()
+        self.assertEqual(QApplication.clipboard().text(), "Q1: Choice B")
 
     def test_minimum_window_size_does_not_expand(self):
         self.window.resize(860, 620)

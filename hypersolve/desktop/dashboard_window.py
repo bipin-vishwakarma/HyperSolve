@@ -205,6 +205,7 @@ class HyperSolveDashboard(QWidget):
         geometry = self.settings.value("geometry")
         if geometry:
             self.restoreGeometry(geometry)
+            self._ensure_on_screen()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh_connection)
         if auto_scan:
@@ -231,7 +232,7 @@ class HyperSolveDashboard(QWidget):
         self.nav = []
         for index, text in ((3,"Manager"),(0,"Workspace"),(1,"Connections"),(2,"Settings")):
             item = button(text, lambda checked=False, i=index: self.switch_page(i))
-            item.setIcon(QIcon(str(RESOURCE_DIR / ("workspace.svg", "connections.svg", "settings.svg", "workspace.svg")[index])))
+            item.setIcon(QIcon(str(RESOURCE_DIR / ("workspace.svg", "connections.svg", "settings.svg", "tabs.svg")[index])))
             item.setProperty("page",index)
             item.setCheckable(True)
             self.nav.append(item)
@@ -254,8 +255,8 @@ class HyperSolveDashboard(QWidget):
     def _page(self, title, subtitle):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(32, 28, 32, 26)
-        layout.setSpacing(18)
+        layout.setContentsMargins(28, 22, 28, 22)
+        layout.setSpacing(14)
         layout.addWidget(label(title, "Title"))
         layout.addWidget(label(subtitle, "Subtitle"))
         scroll = QScrollArea()
@@ -286,13 +287,19 @@ class HyperSolveDashboard(QWidget):
         self.automation_mode.setCurrentIndex(max(0, self.automation_mode.findData(self.settings.value("automation_mode", "selected"))))
         self.automation_mode.currentIndexChanged.connect(self._mode_changed)
         work.addWidget(self.automation_mode)
+        target_row = QHBoxLayout()
+        target_row.setSpacing(8)
         self.targets = QComboBox()
         self.targets.setAccessibleName("Browser tab to process")
         self.targets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.targets.setMinimumContentsLength(10)
         self.targets.addItem("Connect Chrome to choose a tab", None)
         self.targets.currentIndexChanged.connect(self._update_start)
-        work.addWidget(self.targets)
+        target_row.addWidget(self.targets, 1)
+        self.workspace_refresh_button = button("Refresh", self.refresh_connection)
+        self.workspace_refresh_button.setToolTip("Rescan open Chrome tabs and AI providers")
+        target_row.addWidget(self.workspace_refresh_button)
+        work.addLayout(target_row)
         self.connection_hint = label("Checking the browser connection…", "Muted")
         work.addWidget(self.connection_hint)
         actions = QHBoxLayout()
@@ -320,6 +327,9 @@ class HyperSolveDashboard(QWidget):
         self.progress_label.setWordWrap(False)
         self.progress_label.setMaximumWidth(240)
         header.addWidget(self.progress_label)
+        self.copy_answers_button = button("Copy answers", self._copy_all_answers)
+        self.copy_answers_button.setEnabled(False)
+        header.addWidget(self.copy_answers_button)
         work.addLayout(header)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
@@ -472,6 +482,16 @@ class HyperSolveDashboard(QWidget):
         self.close_to_tray.toggled.connect(lambda value: self.settings.setValue("close_to_tray", value))
         content.addWidget(self.close_to_tray)
         content.addWidget(label("With this enabled, closing the window keeps the session running. Quit HyperSolve stops it. Chrome stays open.", "Muted"))
+        row = QHBoxLayout()
+        row.addWidget(button("Center window on main screen", self._center_on_primary))
+        row.addStretch()
+        content.addLayout(row)
+        layout.addWidget(frame)
+        frame, content = panel()
+        content.addWidget(label("AI engine configuration", "Section"))
+        api_providers = [name for key, name in (("OPENAI_API_KEY", "OpenAI API"), ("GEMINI_API_KEY", "Gemini API")) if os.getenv(key)]
+        api_text = f"Environment API keys detected: {', '.join(api_providers)}." if api_providers else "No API keys configured — using your signed-in ChatGPT, Gemini, or Claude browser tabs."
+        content.addWidget(label(api_text, "Muted"))
         layout.addWidget(frame)
         frame, content = panel()
         content.addWidget(label("Application updates", "Section"))
@@ -567,7 +587,11 @@ class HyperSolveDashboard(QWidget):
                 break
         self.targets.blockSignals(False)
         for name, status in self.provider_labels.items():
-            status.setText("Tab detected" if name in data["providers"] else "No tab detected")
+            detected = name in data["providers"]
+            status.setText("Tab detected" if detected else "No tab detected")
+            status.setObjectName("Status" if detected else "Muted")
+            status.style().unpolish(status)
+            status.style().polish(status)
         self._update_start()
 
     def _mode_changed(self):
@@ -675,6 +699,9 @@ class HyperSolveDashboard(QWidget):
         self.activity.clear()
         self.progress.setValue(0)
         self.progress_label.setText("Starting…")
+        if hasattr(self, "copy_answers_button"):
+            self.copy_answers_button.setText("Copy answers")
+            self.copy_answers_button.setEnabled(False)
         target = self.targets.currentData() or {}
         automatic = self.automation_mode.currentData() == "automatic"
         self.engine = EngineWorker(target.get("url"), self, target_id=target.get("id"), auto_detect=automatic, cdp_url=self.cdp_url)
@@ -738,6 +765,11 @@ class HyperSolveDashboard(QWidget):
             frame = self.question_rows.get(payload["id"])
             if frame:
                 frame.answer_label.setText("Selected: " + payload["answer"])
+                frame.answer_label.setObjectName("Status")
+                frame.answer_label.style().unpolish(frame.answer_label)
+                frame.answer_label.style().polish(frame.answer_label)
+            if hasattr(self, "copy_answers_button"):
+                self.copy_answers_button.setEnabled(True)
             self.progress.setValue(round(payload["done"] / max(payload["total"], 1) * 100))
             self.progress_label.setText(f"{payload['done']} of {payload['total']} selected")
         elif kind == "complete":
@@ -798,7 +830,36 @@ class HyperSolveDashboard(QWidget):
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG_DIR)))
 
+    def _copy_all_answers(self):
+        lines = []
+        for qid in sorted(self.question_rows):
+            text = self.question_rows[qid].answer_label.text()
+            if text.startswith("Selected: "):
+                lines.append(f"Q{qid}: {text[len('Selected: '):]}")
+        if not lines:
+            return
+        QApplication.clipboard().setText("\n".join(lines))
+        self.copy_answers_button.setText("Copied")
+        QTimer.singleShot(1800, lambda: self.copy_answers_button.setText("Copy answers") if hasattr(self, "copy_answers_button") else None)
+
+    def _ensure_on_screen(self):
+        screens = QApplication.screens()
+        if not screens:
+            return
+        rect = self.frameGeometry()
+        if not any(screen.availableGeometry().intersects(rect) for screen in screens):
+            self._center_on_primary()
+
+    def _center_on_primary(self):
+        screen = QApplication.primaryScreen()
+        if not screen:
+            return
+        area = screen.availableGeometry()
+        self.resize(min(self.width(), area.width()), min(self.height(), area.height()))
+        self.move(area.center() - self.rect().center())
+
     def restore_window(self):
+        self._ensure_on_screen()
         self.showNormal()
         self.raise_()
         self.activateWindow()
