@@ -18,6 +18,8 @@ class QuizQuestion:
     options: List[QuizOption] = field(default_factory=list)
     is_answered: bool = False
     dom_id: Optional[str] = None
+    question_type: str = "single"
+    is_readonly: bool = False
 
 class UniversalA11yParser:
     """
@@ -50,7 +52,9 @@ class UniversalA11yParser:
                     text=q["text"],
                     options=options,
                     is_answered=q["is_answered"],
-                    dom_id=q["dom_id"]
+                    dom_id=q["dom_id"],
+                    question_type=q.get("question_type", "single"),
+                    is_readonly=bool(q.get("is_readonly", False)),
                 )
             )
 

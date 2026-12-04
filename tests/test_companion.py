@@ -50,6 +50,14 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(validate_answers('{"1":"Blue"}',QUESTIONS)[0]["status"],"review")
         self.assertEqual(validate_answers('{"1":"Red"}',QUESTIONS)[0]["option"],1)
 
+    def test_multi_select_matching_and_validation(self):
+        multi_q=[{"id":1,"text":"Pick two","question_type":"multi","options":["Alpha","Beta","Gamma"]}]
+        result=validate_answers('{"1":{"reason":"Both apply","answer":["Alpha","Gamma"],"needs_review":false}}',multi_q)
+        self.assertEqual(result[0]["status"],"ready")
+        self.assertEqual(result[0]["options"],[0,2])
+        letter_res=validate_answers('{"1":"A, C"}',multi_q)
+        self.assertEqual(letter_res[0]["options"],[0,2])
+
 
 class AgentTests(unittest.TestCase):
     def setUp(self):

@@ -65,24 +65,29 @@ async function changed(a,before){
 async function browserSolve(a,prompt){
   const providers=[{name:'ChatGPT',host:'chatgpt.com',url:'https://chatgpt.com/'},{name:'Gemini',host:'gemini.google.com',url:'https://gemini.google.com/app'},{name:'Claude',host:'claude.ai',url:'https://claude.ai/new'}];
   const tabs=await chrome.tabs.query({});
-  const provider=providers.find(p=>tabs.some(t=>!ownedProviderTabs.has(t.id)&&(()=>{try{return new URL(t.url).hostname===p.host}catch{return false}})()))||providers[0];
-  const previous=providerQueues.get(provider.name)||Promise.resolve();
-  const task=previous.catch(()=>{}).then(async()=>{
-    await phase(a,'solving','Opening a separate AI conversation',undefined,provider.name);
-    const tab=await chrome.tabs.create({url:provider.url,active:false});ownedProviderTabs.add(tab.id);providerOwners.set(tab.id,a.id);
-    try{
-      let ready=false;
-      for(let n=0;n<80;n++){await checkpoint(a);const t=await chrome.tabs.get(tab.id);if(t.status==='complete'){ready=true;break}await delay(250)}
-      if(!ready)throw Error('AI provider did not finish loading');await delay(1000);await checkpoint(a);
-      const result=await tabMessage(tab.id,{type:'provider_solve',id:a.id,prompt});
-      if(!result?.raw)throw Error('AI provider returned no answer');
-      await checkpoint(a);await native('response',{id:a.id,raw:result.raw,provider:provider.name});
-    }finally{
-      // Keep the owned conversation visible for inspection; never reuse it for another quiz.
-      ownedProviderTabs.add(tab.id);
-    }
-  });
-  providerQueues.set(provider.name,task);await task;
+  const open=providers.filter(p=>tabs.some(t=>!ownedProviderTabs.has(t.id)&&(()=>{try{return new URL(t.url).hostname===p.host}catch{return false}})()));
+  const candidates=open.length?[...open,...providers.filter(p=>!open.includes(p))]:providers;
+  let lastError=null;
+  for(const provider of candidates){
+    const previous=providerQueues.get(provider.name)||Promise.resolve();
+    const task=previous.catch(()=>{}).then(async()=>{
+      await phase(a,'solving','Opening a separate AI conversation',undefined,provider.name);
+      const tab=await chrome.tabs.create({url:provider.url,active:false});ownedProviderTabs.add(tab.id);providerOwners.set(tab.id,a.id);
+      try{
+        let ready=false;
+        for(let n=0;n<80;n++){await checkpoint(a);const t=await chrome.tabs.get(tab.id);if(t.status==='complete'){ready=true;break}await delay(250)}
+        if(!ready)throw Error('AI provider did not finish loading');await delay(1000);await checkpoint(a);
+        const result=await tabMessage(tab.id,{type:'provider_solve',id:a.id,prompt});
+        if(!result?.raw)throw Error('AI provider returned no answer');
+        await checkpoint(a);await native('response',{id:a.id,raw:result.raw,provider:provider.name});
+      }finally{
+        ownedProviderTabs.add(tab.id);
+      }
+    });
+    providerQueues.set(provider.name,task);
+    try{await task;return;}catch(err){lastError=err;}
+  }
+  throw lastError||Error('No AI provider returned usable answers.');
 }
 async function run(a){
   if(a.running)return;a.running=true;
@@ -93,7 +98,7 @@ async function run(a){
       const key=fingerprint(data);if(seen.has(key))throw Error('Question page repeated; stopped scanning');seen.add(key);
       if(new URL(data.url).origin!==a.origin)throw Error('Quiz navigation left the approved site');
       const items=data.questions.map(q=>({...q,id:questions.length+1+data.questions.indexOf(q)}));
-      questions.push(...items.map(q=>({id:q.id,text:q.text,options:q.options})));
+      questions.push(...items.map(q=>({id:q.id,text:q.text,options:q.options,question_type:q.question_type||'single',is_answered:!!q.is_answered})));
       if(questions.length>500)throw Error('Quiz exceeds 500 questions; split it into smaller sessions');
       pages.push({...data,items});
       await phase(a,'harvesting',`${questions.length} questions found across ${pages.length} pages`,questions.length);
@@ -101,11 +106,20 @@ async function run(a){
       if(page===49)throw Error('Quiz exceeds the 50-page scan limit');
       await checkpoint(a);await tabMessage(a.tab,{type:'next'});data=await changed(a,data);
     }
+    const unanswered=questions.filter(q=>!q.is_answered);
+    if(!unanswered.length){
+      const solved=await native('control',{id:a.id,action:'skip_solved'});
+      const saved=(await chrome.storage.local.get('solvedScopes')).solvedScopes||{};
+      saved[a.scope]=Date.now();await chrome.storage.local.set({solvedScopes:saved});
+      await notify(a,solved);return;
+    }
     await checkpoint(a);
-    let job=await native('solve',{id:a.id,questions});
+    const solveItems=unanswered.map((q,idx)=>({id:idx+1,origId:q.id,text:q.text,options:q.options,question_type:q.question_type||'single'}));
+    let job=await native('solve',{id:a.id,questions:solveItems.map(({origId,...rest})=>rest)});
     if(job.execution==='web'){job=await checkpoint(a);await browserSolve(a,job.prompt)}
     while(true){job=await checkpoint(a);if(job.phase==='ready')break;await delay(500)}
-    const results=new Map(job.results.map(r=>[r.id,r]));
+    const bySolveId=new Map(job.results.map(r=>[r.id,r]));
+    const results=new Map(solveItems.map(item=>[item.origId,bySolveId.get(item.id)]).filter(([,r])=>r));
     await phase(a,'selecting','Applying exact matches; uncertain answers are left for review');
     if(pages.length>1){
       await checkpoint(a);await chrome.tabs.update(a.tab,{url:pages[0].url});
@@ -118,13 +132,17 @@ async function run(a){
       if(fingerprint(current)!==fingerprint(page))throw Error('Question page changed before selection. Review the quiz in your browser.');
       for(const item of ready){
         await checkpoint(a);
-        const report=await tabMessage(a.tab,{type:'select',document:current.document,items:[{...item,option:results.get(item.id).option}]});
-        await native('report',{id:a.id,...report});
+        const res=results.get(item.id);
+        const report=await tabMessage(a.tab,{type:'select',document:current.document,items:[{...item,option:res.option,options:res.options}]});
+        await native('report',{id:a.id,selected:report.selected.length?[res.id]:[],failed:report.failed.length?[res.id]:[]});
       }
       // Next saves common multi-page quiz forms; raw GET navigation can discard checked answers.
       if(index<pages.length-1){await checkpoint(a);await tabMessage(a.tab,{type:'next'});await changed(a,current)}
     }
-    await checkpoint(a);await native('report',{id:a.id,finish:true});await notify(a,await native('get',{id:a.id}));
+    await checkpoint(a);await native('report',{id:a.id,selected:[],failed:[],finish:true});
+    const saved=(await chrome.storage.local.get('solvedScopes')).solvedScopes||{};
+    saved[a.scope]=Date.now();await chrome.storage.local.set({solvedScopes:saved});
+    await notify(a,await native('get',{id:a.id}));
   }catch(error){
     await native('progress',{id:a.id,phase:'error',detail:error.message}).catch(()=>{});
     if(port)await native('get',{id:a.id}).then(job=>notify(a,job)).catch(()=>{});
@@ -186,6 +204,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     await connect();
     if(message.type==='detected'){
       if(!monitoring)return {};
+      if(!message.force){
+        const saved=(await chrome.storage.local.get('solvedScopes')).solvedScopes||{};
+        if(saved[message.summary.scope])return {};
+      }
       const old=agents.get(tab);if(old&&(!terminal.has(old.job?.phase)||old.scope===message.summary.scope))return {job:old.job};
       const a={id:crypto.randomUUID(),tab,document:message.document,scope:message.summary.scope,origin:new URL(sender.tab.url).origin};
       if(new URL(message.summary.url).origin!==a.origin)throw Error('Quiz origin changed');

@@ -1,3 +1,11 @@
+# 3.2.0 — Smart quiz intelligence, already-solved detection, and zero-stuck engine
+
+- Skip already-solved, read-only (`review.php` / disabled), and all-saved `summary.php` quizzes, and solve only unanswered questions on partially completed quizzes.
+- Persist solved attempts across restarts (`solved_attempts.json` for Workspace, `chrome.storage.local` for Companion).
+- Eliminate navigation and provider hangs: single-click Next + DOM fingerprint loop guards, sequential-navigation page-by-page solving, bounded timeouts, and post-click selection verification.
+- Harden Gemini and Claude turn isolation (`initial_count`), fast-fail blocker detection (usage limits / login walls / human checks), and ChatGPT Thinking-mode guards.
+- Add multi-select checkbox (`question_type: "multi"`) support, cross-provider second-opinion verification on `needs_review` answers, and live batch/verification telemetry.
+
 # 3.1.2 — UX audit fixes, Workspace quick actions, and multi-monitor safety
 
 - Fix `Approve & solve` button mnemonic (`&&`) and make the Manager setup card collapsible so nothing clips at `1160x780`.

@@ -175,6 +175,68 @@ class BrowserAutomationTests(unittest.IsolatedAsyncioTestCase):
         daemon = HyperSolveDaemon()
         self.assertNotEqual(daemon._get_attempt_id("https://one.test/attempt.php?attempt=1"),daemon._get_attempt_id("https://two.test/attempt.php?attempt=1"))
 
+    async def test_solved_attempt_store_persists_across_restarts(self):
+        from hypersolve.core.attempt_store import SolvedAttemptStore
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "solved.json"
+            store1 = SolvedAttemptStore(path)
+            self.assertFalse(store1.is_solved("https://quiz.test/attempt?attempt=9"))
+            store1.mark_solved("https://quiz.test/attempt?attempt=9", total=10)
+            store2 = SolvedAttemptStore(path)
+            self.assertTrue(store2.is_solved("https://quiz.test/attempt?attempt=9"))
+
+    async def test_scan_tabs_skips_review_and_readonly_quizzes(self):
+        review_page = MagicMock(url="https://lms.test/mod/quiz/review.php?attempt=1")
+        review_page.is_closed.return_value = False
+        ro_page = MagicMock(url="https://lms.test/mod/quiz/attempt.php?attempt=2")
+        ro_page.is_closed.return_value = False
+        ro_page.evaluate = AsyncMock(return_value=True)
+        manager = BrowserManager()
+        manager.get_all_pages = AsyncMock(return_value=[review_page, ro_page])
+        ro_q = [QuizQuestion(1, "Old Q?", [QuizOption(0, "A"), QuizOption(1, "B")], is_answered=True, is_readonly=True)]
+        with patch("hypersolve.parser.a11y_engine.UniversalA11yParser.parse_page", return_value=ro_q):
+            tabs = await manager.scan_tabs()
+        self.assertEqual(tabs["quiz"], [])
+
+    async def test_daemon_skips_already_answered_quiz_and_solves_only_unanswered(self):
+        from hypersolve.core.attempt_store import SolvedAttemptStore
+        with tempfile.TemporaryDirectory() as directory:
+            events = []
+            daemon = HyperSolveDaemon(on_event=lambda *ev: events.append(ev))
+            daemon.attempt_store = SolvedAttemptStore(Path(directory) / "solved.json")
+            daemon.brain_router = MagicMock()
+            daemon.brain_router.solve_batch = AsyncMock(return_value=({"1": "B"}, "ChatGPT"))
+            page = MagicMock(url="https://lms.test/mod/quiz/attempt.php?attempt=42", is_closed=lambda: False)
+            page.locator = MagicMock(return_value=MagicMock(first=MagicMock(count=AsyncMock(return_value=0))))
+            all_answered = [QuizQuestion(1, "Q1?", [QuizOption(0, "A", True), QuizOption(1, "B")], is_answered=True)]
+            with patch("hypersolve.core.daemon.UniversalA11yParser.parse_page", return_value=all_answered), \
+                 patch("hypersolve.core.daemon.GhostShield.arm", new=AsyncMock()), \
+                 patch.object(daemon.overlay_controls, "attach", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.update_stats", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.start_scan", new=AsyncMock()):
+                await daemon._solve_quiz_tab(page)
+            daemon.brain_router.solve_batch.assert_not_awaited()
+            self.assertTrue(daemon.attempt_store.is_solved("https://lms.test/mod/quiz/attempt.php?attempt=42"))
+
+            # Partial quiz: Q1 already answered, Q2 unanswered -> solves ONLY Q2
+            daemon.completed_attempts.clear()
+            page2 = MagicMock(url="https://lms.test/mod/quiz/attempt.php?attempt=43", is_closed=lambda: False)
+            page2.locator = MagicMock(return_value=MagicMock(first=MagicMock(count=AsyncMock(return_value=0))))
+            partial = [
+                QuizQuestion(1, "Q1?", [QuizOption(0, "A", True), QuizOption(1, "B")], is_answered=True),
+                QuizQuestion(2, "Q2?", [QuizOption(0, "A"), QuizOption(1, "B")], is_answered=False),
+            ]
+            with patch("hypersolve.core.daemon.UniversalA11yParser.parse_page", return_value=partial), \
+                 patch("hypersolve.core.daemon.GhostShield.arm", new=AsyncMock()), \
+                 patch.object(daemon.overlay_controls, "attach", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.update_stats", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.start_scan", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.HUDInjector.lock_answer", new=AsyncMock()), \
+                 patch("hypersolve.core.daemon.SyntheticInjector.select_option", new=AsyncMock(return_value=True)):
+                await daemon._solve_quiz_tab(page2)
+            sent_questions = daemon.brain_router.solve_batch.call_args.args[0]
+            self.assertEqual([q.text for q in sent_questions], ["Q2?"])
+
 
 class AutomationDesktopTests(unittest.TestCase):
     setUpClass = classmethod(test_desktop.DesktopTests.setUpClass.__func__)

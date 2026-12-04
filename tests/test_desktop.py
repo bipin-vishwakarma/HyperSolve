@@ -229,6 +229,46 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ChatGPT", brain)
         self.assertIn("Gemini", brain)
 
+    async def test_brain_router_second_opinion_verifies_uncertain_answers(self):
+        import json
+        from hypersolve.parser.a11y_engine import QuizOption, QuizQuestion
+        from hypersolve.router.brain_router import BrainRouter
+        questions = [QuizQuestion(1, "Hard question?", [QuizOption(0, "Wrong"), QuizOption(1, "Right")])]
+        router = BrainRouter(MagicMock())
+        router.session_pool.get_active_providers = AsyncMock(return_value={"chatgpt": [MagicMock()], "gemini": [MagicMock()], "claude": []})
+        router.session_pool.query_chatgpt_background = AsyncMock(return_value=json.dumps({
+            "1": {"reason": "Not sure", "answer": "Wrong", "needs_review": True}
+        }))
+        router.session_pool.query_gemini_background = AsyncMock(return_value=json.dumps({
+            "1": {"reason": "Verified", "answer": "Right", "needs_review": False}
+        }))
+        answers, brain = await router.solve_batch(questions, max_attempts=1)
+        self.assertEqual(answers, {"1": "Right"})
+        self.assertIn("Gemini", brain)
+
+    async def test_gemini_and_claude_ignore_stale_turns(self):
+        from hypersolve.router.session_pool import SessionPool
+        page = MagicMock()
+        page.is_closed.return_value = False
+        page.evaluate = AsyncMock(side_effect=[2, 3, '{"1": "Fresh"}'])
+        def make_locator(sel):
+            loc = MagicMock()
+            is_stop = "Stop" in sel or "streaming" in sel
+            loc.count = AsyncMock(return_value=0 if is_stop else 1)
+            loc.is_visible = AsyncMock(return_value=not is_stop)
+            loc.is_enabled = AsyncMock(return_value=not is_stop)
+            loc.first = loc
+            loc.wait_for = AsyncMock()
+            loc.click = AsyncMock()
+            loc.fill = AsyncMock()
+            loc.press = AsyncMock()
+            return loc
+        page.locator = MagicMock(side_effect=make_locator)
+        pool = SessionPool(MagicMock())
+        self.assertEqual(await pool.query_gemini_background(page, "Solve", timeout_seconds=5, expected_count=1), '{"1": "Fresh"}')
+        page.evaluate = AsyncMock(side_effect=[1, 2, '{"1": "Fresh Claude"}', '{"1": "Fresh Claude"}', '{"1": "Fresh Claude"}'])
+        self.assertEqual(await pool.query_claude_background(page, "Solve", timeout_seconds=5), '{"1": "Fresh Claude"}')
+
 
 class VisionValidationTests(unittest.TestCase):
     def test_malformed_coordinates_never_become_default_clicks(self):

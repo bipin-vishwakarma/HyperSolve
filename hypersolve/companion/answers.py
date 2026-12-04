@@ -35,6 +35,35 @@ def match_choice(answer, options):
     return None
 
 
+def match_choices(answer, options):
+    """Match single or multi-select answers strictly without guessing."""
+    if isinstance(answer, list):
+        indices = []
+        for item in answer:
+            idx = match_choice(item, options)
+            if idx is None:
+                return None
+            if idx not in indices:
+                indices.append(idx)
+        return indices if indices else None
+    if isinstance(answer, str):
+        idx = match_choice(answer, options)
+        if idx is not None:
+            return [idx]
+        letters = re.fullmatch(r"\s*\(?([a-z])\)?(?:\s*[,;/]\s*\(?([a-z])\)?)+\s*", answer.strip(), re.I)
+        if letters:
+            parts = re.findall(r"[a-z]", answer.strip(), re.I)
+            indices = []
+            for ch in parts:
+                i = ord(ch.lower()) - ord("a")
+                if i >= len(options):
+                    return None
+                if i not in indices:
+                    indices.append(i)
+            return indices if indices else None
+    return None
+
+
 def _extract_json_object(raw):
     text = raw.strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, flags=re.I)
@@ -86,12 +115,21 @@ def validate_answers(raw, questions):
         value = parsed.get(str(question["id"]))
         answer = value.get("answer") if isinstance(value, dict) else value
         uncertain = isinstance(value, dict) and value.get("needs_review", False)
-        index = match_choice(answer, question["options"])
+        is_multi = question.get("question_type") == "multi"
+        indices = match_choices(answer, question["options"]) if is_multi else None
+        if not is_multi:
+            idx = match_choice(answer, question["options"])
+            indices = [idx] if idx is not None else None
         reason = value.get("reason", "") if isinstance(value, dict) else ""
-        ready = index is not None and not uncertain
-        output.append({"id":question["id"],"status":"ready" if ready else "review",
-                       "option":index if ready else None,"answer":question["options"][index] if ready else str(answer or ""),
-                       "reason":str(reason)[:2000] if ready else "Missing, ambiguous, or uncertain answer; review this question."})
+        ready = bool(indices) and not uncertain
+        selected_text = "; ".join(question["options"][i] for i in indices) if ready else (
+            ", ".join(map(str, answer)) if isinstance(answer, list) else str(answer or "")
+        )
+        output.append({"id": question["id"], "status": "ready" if ready else "review",
+                       "option": indices[0] if ready else None,
+                       "options": indices if ready else [],
+                       "answer": selected_text,
+                       "reason": str(reason)[:2000] if ready else "Missing, ambiguous, or uncertain answer; review this question."})
     return output
 
 
@@ -101,7 +139,8 @@ def build_prompt(questions):
         "For each question, first verify definitions, calculations, code behavior, negations (NOT/EXCEPT/FALSE/LEAST), "
         "and qualifiers (ALWAYS/NEVER/ONLY) in `reason` before committing to `answer`. "
         "Return ONLY a JSON object keyed by the supplied question IDs. Each value must be an object with keys in order: "
-        "`reason` (concise verification), `answer` (EXACT string copied from that question's `options` list), and "
-        "`needs_review` (boolean; set true only if genuinely ambiguous or missing context). Do not invent question IDs.\n"
+        "`reason` (concise verification), `answer` (EXACT string copied from `options`, or a JSON array of EXACT strings "
+        "when `question_type` is \"multi\"), and `needs_review` (boolean; set true only if genuinely ambiguous or missing context). "
+        "Do not invent question IDs.\n"
         + json.dumps(questions, ensure_ascii=False)
     )

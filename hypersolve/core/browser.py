@@ -88,6 +88,9 @@ class BrowserManager:
             if urlparse(page.url).scheme not in ("http", "https") or page.is_closed():
                 categorized["other"].append(page)
                 continue
+            if "/mod/quiz/review.php" in page.url.lower():
+                categorized["other"].append(page)
+                continue
             try:
                 evidence = await asyncio.wait_for(page.evaluate(r"""() => {
                     const markers = document.querySelector('.qcard .qtext, .que .qtext, .question .question_text, [data-question-id]');
@@ -102,7 +105,15 @@ class BrowserManager:
                 questions = await asyncio.wait_for(UniversalA11yParser.parse_page(page), timeout=2)
                 questions = [q for q in questions if q.text.strip()
                              and not re.fullmatch(r"Question\s*\d+", q.text.strip(), flags=re.IGNORECASE)
-                             and len(q.options) >= 2 and all(opt.text.strip() for opt in q.options)]
+                             and len(q.options) >= 2 and all(opt.text.strip() for opt in q.options)
+                             and not getattr(q, "is_readonly", False)]
+                if questions and all(getattr(q, "is_answered", False) for q in questions):
+                    # Check if a Next button still leads to potential unanswered pages before skipping
+                    has_next = await asyncio.wait_for(page.evaluate(r"""() => {
+                        return Boolean(document.querySelector('input.mod_quiz-next-nav:not([value*="Finish"]), input[value*="Next"]:not([value*="Finish"]), button[name="next"]'));
+                    }"""), timeout=1.5)
+                    if not has_next:
+                        questions = []
             except Exception:
                 questions = []
             categorized["quiz" if questions else "other"].append(page)

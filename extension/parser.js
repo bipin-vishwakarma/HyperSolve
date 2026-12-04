@@ -7,6 +7,16 @@ globalThis.HyperSolveParser = () => {
                 return (s || '').replace(/\s+/g, ' ').trim();
             }
 
+            function isReviewPage() {
+                return /\/mod\/quiz\/review\.php/i.test(location.pathname);
+            }
+
+            function isElementDisabled(el) {
+                if (!el) return false;
+                if (el.disabled || el.getAttribute('aria-disabled') === 'true') return true;
+                return Boolean(el.closest('fieldset[disabled]'));
+            }
+
             function extractQuestionText(el) {
                 if (!el) return '';
                 let text = clean(el.innerText);
@@ -53,6 +63,9 @@ globalThis.HyperSolveParser = () => {
 
                     if (optEls.length < 2) continue;
 
+                    const isMulti = optEls.some(el => el.getAttribute('role') === 'checkbox' || el.type === 'checkbox');
+                    const isReadonly = isReviewPage() || optEls.every(isElementDisabled);
+
                     let isAnswered = false;
                     const options = [];
 
@@ -60,7 +73,8 @@ globalThis.HyperSolveParser = () => {
                         const isChecked = optEl.getAttribute('aria-checked') === 'true' ||
                                           optEl.classList.contains('sel') ||
                                           optEl.classList.contains('selected') ||
-                                          optEl.classList.contains('checked');
+                                          optEl.classList.contains('checked') ||
+                                          Boolean(optEl.checked);
                         if (isChecked) isAnswered = true;
 
                         const rawText = clean(optEl.innerText || optEl.textContent);
@@ -86,6 +100,8 @@ globalThis.HyperSolveParser = () => {
                         id: qId++,
                         text: stripQuestionPrefix(qText),
                         dom_id: domId,
+                        question_type: isMulti ? 'multi' : 'single',
+                        is_readonly: isReadonly,
                         is_answered: isAnswered,
                         options: options
                     });
@@ -117,6 +133,9 @@ globalThis.HyperSolveParser = () => {
                         return true;
                     });
                     if (inputs.length < 2) continue;
+
+                    const isMulti = inputs.some(inp => inp.type === 'checkbox');
+                    const isReadonly = isReviewPage() || container.classList.contains('review') || inputs.every(isElementDisabled);
 
                     // Deterministic Moodle state detection:
                     // 1. If container has 'notyetanswered' -> definitely not answered
@@ -186,6 +205,8 @@ globalThis.HyperSolveParser = () => {
                         id: qId++,
                         text: stripQuestionPrefix(qText),
                         dom_id: domId,
+                        question_type: isMulti ? 'multi' : 'single',
+                        is_readonly: isReadonly,
                         is_answered: isAnswered,
                         options: options
                     });
@@ -208,6 +229,9 @@ globalThis.HyperSolveParser = () => {
 
                     const radios = Array.from(item.querySelectorAll('div[role="radio"], div[role="checkbox"]'));
                     if (radios.length < 2) continue;
+
+                    const isMulti = radios.some(r => r.getAttribute('role') === 'checkbox');
+                    const isReadonly = isReviewPage() || radios.every(isElementDisabled);
 
                     let isAnswered = false;
                     const options = [];
@@ -236,6 +260,8 @@ globalThis.HyperSolveParser = () => {
                         id: qId++,
                         text: stripQuestionPrefix(qText),
                         dom_id: domId,
+                        question_type: isMulti ? 'multi' : 'single',
+                        is_readonly: isReadonly,
                         is_answered: isAnswered,
                         options: options
                     });
@@ -284,6 +310,9 @@ globalThis.HyperSolveParser = () => {
                     qText = `Question ${fallbackId}`;
                 }
 
+                const isMulti = inputs.some(inp => inp.type === 'checkbox' || inp.getAttribute('role') === 'checkbox');
+                const isReadonly = isReviewPage() || inputs.every(isElementDisabled);
+
                 let isAnswered = false;
                 const options = [];
 
@@ -314,6 +343,8 @@ globalThis.HyperSolveParser = () => {
                     id: fallbackId++,
                     text: stripQuestionPrefix(qText),
                     dom_id: domId,
+                    question_type: isMulti ? 'multi' : 'single',
+                    is_readonly: isReadonly,
                     is_answered: isAnswered,
                     options: options
                 });

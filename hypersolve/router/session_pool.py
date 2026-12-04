@@ -49,8 +49,26 @@ class SessionPool:
             print(f"[SESSION POOL] Could not open provider tab: {e}")
             return None
 
+    @staticmethod
+    async def _detect_blocker(page: Page) -> Optional[str]:
+        """Return a short reason if the provider page shows a login wall, captcha, or rate limit."""
+        try:
+            blocker_loc = page.locator(
+                '[role="alert"], [class*="error" i], [class*="limit" i], [data-testid*="auth" i]'
+            )
+            count = await blocker_loc.count()
+            if count > 0:
+                sample = (await blocker_loc.first.inner_text(timeout=500)).strip()
+                low = sample.lower()
+                if any(tok in low for tok in ("usage limit", "rate limit", "too many requests", "try again later", "log in", "sign in", "verify you are human")):
+                    return sample[:160]
+        except Exception:
+            pass
+        return None
+
     async def query_chatgpt_background(
-        self, page: Page, prompt: str, image_path: Optional[str] = None, timeout_seconds: int = 120, expected_count: int = 1
+        self, page: Page, prompt: str, image_path: Optional[str] = None,
+        timeout_seconds: int = 120, expected_count: int = 1, checkpoint_cb=None
     ) -> Optional[str]:
         """
         Executes a prompt query against a background ChatGPT tab WITHOUT bringing it to front.
@@ -147,11 +165,16 @@ class SessionPool:
             last_text = ""
             stable_ticks = 0
             while asyncio.get_running_loop().time() < deadline:
+                if checkpoint_cb is not None:
+                    await checkpoint_cb()
+                if page.is_closed() is True:
+                    return None
                 is_still_generating = await page.locator(stop_selector).count() > 0
                 txt = await page.evaluate(extract_js, initial_count)
 
                 if txt:
                     clean_txt = txt.strip()
+                    is_thinking = clean_txt.lower().startswith(("thinking", "thought for")) and "{" not in clean_txt
                     if expected_count > 0:
                         json_match = re.search(r'\{[\s\S]*\}', clean_txt)
                         if json_match:
@@ -163,7 +186,7 @@ class SessionPool:
                             except Exception:
                                 pass
 
-                    if not is_still_generating:
+                    if not is_still_generating and not is_thinking:
                         if clean_txt == last_text:
                             stable_ticks += 1
                             if stable_ticks >= 2:
@@ -171,12 +194,19 @@ class SessionPool:
                         else:
                             stable_ticks = 0
                             last_text = clean_txt
+                elif not is_still_generating and (asyncio.get_running_loop().time() - start_t) > 5.0:
+                    blocker = await self._detect_blocker(page)
+                    if blocker:
+                        print(f"[SESSION POOL] ChatGPT blocker detected: {blocker}")
+                        return None
 
                 await asyncio.sleep(0.5)
 
             if last_text:
                 return last_text
 
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             print(f"[SESSION POOL] ChatGPT background error: {e}")
             return None
@@ -184,11 +214,12 @@ class SessionPool:
         return None
 
     async def query_gemini_background(
-        self, page: Page, prompt: str, image_path: Optional[str] = None, timeout_seconds: int = 120, expected_count: int = 1
+        self, page: Page, prompt: str, image_path: Optional[str] = None,
+        timeout_seconds: int = 120, expected_count: int = 1, checkpoint_cb=None
     ) -> Optional[str]:
         """
         Executes a prompt query against a background Google Gemini tab WITHOUT stealing focus.
-        Waits for full batch JSON completion when expected_count > 1.
+        Waits for a new response turn and full batch JSON completion when expected_count > 1.
         """
         try:
             editor_selectors = [
@@ -210,10 +241,22 @@ class SessionPool:
                     print("[SESSION POOL] Google Gemini tab is open, but NOT logged in. Please sign in!")
                 return None
 
-            # Record initial response count
-            initial_count = await page.locator('message-content, .model-response-text, div[class*="response-content"]').count()
+            turn_selector = 'message-content, .model-response-text, div[class*="response-content"], div[class*="model-response"], [data-test-id="model-response"]'
+            count_js = f"""() => {{
+                const sel = {json.dumps(turn_selector)};
+                return Array.from(document.querySelectorAll(sel)).filter(el => !el.parentElement?.closest(sel)).length;
+            }}"""
+            extract_js = f"""(initialCount) => {{
+                const sel = {json.dumps(turn_selector)};
+                const els = Array.from(document.querySelectorAll(sel)).filter(el => !el.parentElement?.closest(sel));
+                if (els.length > initialCount) {{
+                    return els[els.length - 1].innerText;
+                }}
+                return null;
+            }}"""
 
-            # Optional image upload
+            initial_count = await page.evaluate(count_js)
+
             if image_path and os.path.isfile(image_path):
                 file_input = page.locator('input[type="file"]')
                 if await file_input.count() > 0:
@@ -222,69 +265,68 @@ class SessionPool:
 
             await editor.click()
             await editor.fill(prompt)
-            await asyncio.sleep(0.4)
 
             send_btn = page.locator('button[aria-label*="Send" i], button[aria-label*="Submit" i], button.send-button').first
-            if await send_btn.count() > 0 and await send_btn.is_visible():
-                await send_btn.click()
-            else:
+            sent = False
+            for _ in range(10):
+                await asyncio.sleep(0.2)
+                if await send_btn.count() > 0 and await send_btn.is_visible() and await send_btn.is_enabled():
+                    await send_btn.click()
+                    sent = True
+                    break
+            if not sent:
                 await editor.press('Enter')
 
-            # Wait for generation to start and finish
             stop_selector = 'button[aria-label*="Stop" i], .streaming, [data-test-id="stop-button"]'
-            for _ in range(8):
-                await asyncio.sleep(0.5)
-                if await page.locator(stop_selector).count() > 0:
+            start_t = asyncio.get_running_loop().time()
+            deadline = start_t + timeout_seconds
+            for _ in range(16):
+                if await page.locator(stop_selector).count() > 0 or (await page.evaluate(count_js)) > initial_count:
                     break
+                await asyncio.sleep(0.5)
 
-            try:
-                await page.wait_for_selector(
-                    stop_selector,
-                    state='hidden',
-                    timeout=timeout_seconds * 1000
-                )
-            except Exception:
-                pass
-
-            # Extract response text once stable or full JSON found
-            response_selectors = [
-                'message-content',
-                '.model-response-text',
-                'div[class*="response-content"]',
-                'div[class*="model-response"]'
-            ]
             last_text = ""
             stable_ticks = 0
-            start_t = asyncio.get_event_loop().time()
-            while (asyncio.get_event_loop().time() - start_t) < timeout_seconds:
-                for r_sel in response_selectors:
-                    elements = await page.locator(r_sel).all()
-                    if elements:
-                        txt = (await elements[-1].inner_text()).strip()
-                        if expected_count > 0:
-                            json_match = re.search(r'\{[\s\S]*\}', txt)
-                            if json_match:
-                                try:
-                                    cleaned = re.sub(r',\s*\}', '}', json_match.group(0))
-                                    parsed = json.loads(cleaned)
-                                    if isinstance(parsed, dict) and len(parsed) >= expected_count:
-                                        return txt
-                                except Exception:
-                                    pass
+            while asyncio.get_running_loop().time() < deadline:
+                if checkpoint_cb is not None:
+                    await checkpoint_cb()
+                if page.is_closed() is True:
+                    return None
+                is_still_generating = await page.locator(stop_selector).count() > 0
+                txt = await page.evaluate(extract_js, initial_count)
+                if txt:
+                    clean_txt = txt.strip()
+                    if expected_count > 0:
+                        json_match = re.search(r'\{[\s\S]*\}', clean_txt)
+                        if json_match:
+                            try:
+                                cleaned = re.sub(r',\s*\}', '}', json_match.group(0))
+                                parsed = json.loads(cleaned)
+                                if isinstance(parsed, dict) and len(parsed) >= expected_count and not is_still_generating:
+                                    return clean_txt
+                            except Exception:
+                                pass
 
-                        if txt and txt == last_text:
+                    if not is_still_generating:
+                        if clean_txt == last_text:
                             stable_ticks += 1
                             if stable_ticks >= 2:
-                                return txt
+                                return clean_txt
                         else:
                             stable_ticks = 0
-                            last_text = txt
-                        break
-                await asyncio.sleep(0.6)
+                            last_text = clean_txt
+                elif not is_still_generating and (asyncio.get_running_loop().time() - start_t) > 5.0:
+                    blocker = await self._detect_blocker(page)
+                    if blocker:
+                        print(f"[SESSION POOL] Gemini blocker detected: {blocker}")
+                        return None
+                await asyncio.sleep(0.5)
 
             if last_text:
                 return last_text
 
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             print(f"[SESSION POOL] Gemini background error: {e}")
             return None
@@ -292,39 +334,85 @@ class SessionPool:
         return None
 
     async def query_claude_background(
-        self, page: Page, prompt: str, timeout_seconds: int = 120
+        self, page: Page, prompt: str, timeout_seconds: int = 120, checkpoint_cb=None
     ) -> Optional[str]:
         """
         Executes a prompt query against a background Claude tab WITHOUT stealing focus.
+        Waits strictly for a newly created assistant response turn.
         """
         try:
             editor = page.locator('div[contenteditable="true"]').first
             await editor.wait_for(state='visible', timeout=8000)
 
+            turn_selector = 'div[class*="font-claude-message"], div[class*="font-claude-response"], [data-testid="assistant-message"]'
+            count_js = f"""() => {{
+                const sel = {json.dumps(turn_selector)};
+                return Array.from(document.querySelectorAll(sel)).filter(el => !el.parentElement?.closest(sel)).length;
+            }}"""
+            extract_js = f"""(initialCount) => {{
+                const sel = {json.dumps(turn_selector)};
+                const els = Array.from(document.querySelectorAll(sel)).filter(el => !el.parentElement?.closest(sel));
+                if (els.length > initialCount) {{
+                    return els[els.length - 1].innerText;
+                }}
+                return null;
+            }}"""
+
+            initial_count = await page.evaluate(count_js)
+
             await editor.click()
             await editor.fill(prompt)
-            await asyncio.sleep(0.3)
 
-            send_btn = page.locator('button[aria-label*="Send Message"], button[aria-label*="Send"]')
-            if await send_btn.count() > 0 and await send_btn.first.is_visible():
-                await send_btn.first.click()
-            else:
+            send_btn = page.locator('button[aria-label*="Send Message" i], button[aria-label*="Send" i]').first
+            sent = False
+            for _ in range(10):
+                await asyncio.sleep(0.2)
+                if await send_btn.count() > 0 and await send_btn.is_enabled():
+                    await send_btn.click()
+                    sent = True
+                    break
+            if not sent:
                 await editor.press('Enter')
 
-            await asyncio.sleep(2.0)
-            try:
-                await page.wait_for_selector(
-                    'button[aria-label*="Stop"]',
-                    state='hidden',
-                    timeout=timeout_seconds * 1000
-                )
-            except Exception:
-                pass
+            stop_selector = 'button[aria-label*="Stop" i], [data-is-streaming="true"]'
+            start_t = asyncio.get_running_loop().time()
+            deadline = start_t + timeout_seconds
+            for _ in range(16):
+                if await page.locator(stop_selector).count() > 0 or (await page.evaluate(count_js)) > initial_count:
+                    break
+                await asyncio.sleep(0.5)
 
-            messages = await page.locator('div[class*="font-claude-message"]').all()
-            if messages:
-                return await messages[-1].inner_text()
+            last_text = ""
+            stable_ticks = 0
+            while asyncio.get_running_loop().time() < deadline:
+                if checkpoint_cb is not None:
+                    await checkpoint_cb()
+                if page.is_closed() is True:
+                    return None
+                is_still_generating = await page.locator(stop_selector).count() > 0
+                txt = await page.evaluate(extract_js, initial_count)
+                if txt:
+                    clean_txt = txt.strip()
+                    if not is_still_generating:
+                        if clean_txt == last_text:
+                            stable_ticks += 1
+                            if stable_ticks >= 2:
+                                return clean_txt
+                        else:
+                            stable_ticks = 0
+                            last_text = clean_txt
+                elif not is_still_generating and (asyncio.get_running_loop().time() - start_t) > 5.0:
+                    blocker = await self._detect_blocker(page)
+                    if blocker:
+                        print(f"[SESSION POOL] Claude blocker detected: {blocker}")
+                        return None
+                await asyncio.sleep(0.5)
 
+            if last_text:
+                return last_text
+
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             print(f"[SESSION POOL] Claude background error: {e}")
             return None

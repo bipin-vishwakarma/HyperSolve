@@ -82,6 +82,8 @@ class AgentManager:
                 job["paused"] = False
             elif action == "stop":
                 job.update(phase="cancelled",paused=False,detail="Stopped by you")
+            elif action == "skip_solved":
+                job.update(phase="completed",paused=False,provider="Already answered",detail="All questions already answered — skipped solving")
             else:
                 raise ValueError("This action is not available for the session")
             job["updated"] = time.time()

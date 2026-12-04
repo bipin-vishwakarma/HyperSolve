@@ -9,11 +9,11 @@
   const scope=()=>{const u=new URL(location.href);u.searchParams.delete('page');if(!u.hash.startsWith('#/')&&!u.hash.startsWith('#!'))u.hash='';return u.href};
   const evidence=()=>!!document.querySelector('.qcard .qtext,.que .qtext,.question .question_text,[data-question-id]')||((/\b(quiz|assessment|exam|practice test)\b/i.test(document.title)||/(?:^|[\/_.-])(quiz|assessment|exam|test)(?:[\/_.-]|$)/i.test(location.pathname))&&!!document.querySelector('.question,.question-container,[role=listitem]'));
   const capture=()=>{
-    const parsed=globalThis.HyperSolveParser().filter(q=>normal(q.text)&&!/^question\s*\d+$/i.test(normal(q.text))&&q.options.length>=2&&q.options.every(o=>normal(o.text)));
+    const parsed=globalThis.HyperSolveParser().filter(q=>!q.is_readonly&&normal(q.text)&&!/^question\s*\d+$/i.test(normal(q.text))&&q.options.length>=2&&q.options.every(o=>normal(o.text)));
     captureCache=parsed;
     const navigation=[...document.querySelectorAll('button,input[type=submit],a')].find(el=>/^(next|next page|next question)$/i.test(normal(el.value||el.textContent))&&!el.disabled&&el.getBoundingClientRect().width>0);
     const total=document.querySelectorAll('.qnbutton,[data-question-number]').length;
-    return {url:location.href,title:document.title,document:documentId,scope:scope(),questions:parsed.map(q=>({localId:q.dom_id,text:q.text,options:q.options.map(o=>o.text),signature:signature(q)})),hasNext:!!navigation,total:total>=parsed.length&&total>0?total:null};
+    return {url:location.href,title:document.title,document:documentId,scope:scope(),questions:parsed.map(q=>({localId:q.dom_id,text:q.text,options:q.options.map(o=>o.text),question_type:q.question_type||'single',is_answered:!!q.is_answered,signature:signature(q)})),hasNext:!!navigation,total:total>=parsed.length&&total>0?total:null};
   };
   const panel=globalThis.HyperSolvePanel(async(action,state)=>{
     if(action==='focus'){const q=[...document.querySelectorAll('[data-hypersolve-id]')].find(el=>el.dataset.hypersolveId===state.focusId);if(q)q.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return}
@@ -22,14 +22,15 @@
     if(result?.error)throw Error(result.error);
   });
   const render=job=>{session=job;panel.render({mode:job.phase,paused:job.paused,title:job.title,detail:job.detail,visible:job.visible,total:job.total,selected:job.selected?.length||0,provider:job.provider,answers:job.results||[],focusId:job.focusId,question:job.question,connected:!job.offline})};
-  async function scan(){
+  async function scan(force=false){
     if(!monitoring||session?.approved&&!['completed','review','cancelled','error'].includes(session.phase))return;
     if(!evidence())return;
     let data;try{data=capture()}catch{return}
     if(!data.questions.length)return;
+    if(!force&&!data.hasNext&&data.questions.every(q=>q.is_answered))return;
     const key=JSON.stringify([data.scope,data.questions.map(q=>q.signature)]);
     if(lastDetection===key)return;lastDetection=key;
-    try{const reply=await send({type:'detected',summary:{url:data.url,title:data.title,visible:data.questions.length,total:data.total,scope:data.scope}});if(reply?.job)render(reply.job);else if(reply?.error){panel.render({mode:'error',detail:reply.error,connected:false})}}catch{panel.render({mode:'error',detail:'Browser companion disconnected. Reload this tab after reconnecting.'})}
+    try{const reply=await send({type:'detected',summary:{url:data.url,title:data.title,visible:data.questions.length,total:data.total,scope:data.scope},force});if(reply?.job)render(reply.job);else if(reply?.error){panel.render({mode:'error',detail:reply.error,connected:false})}}catch{panel.render({mode:'error',detail:'Browser companion disconnected. Reload this tab after reconnecting.'})}
   }
   const observer=new MutationObserver(()=>{clearTimeout(scanTimer);scanTimer=setTimeout(scan,600)});
   observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true});
@@ -48,22 +49,30 @@
       if(message.type==='select'){
         if(message.document!==documentId)throw Error('Page changed before answer selection');
         const fresh=globalThis.HyperSolveParser();const selected=[],failed=[];
+        const isCheckedNow=opt=>opt.checked||opt.getAttribute('aria-checked')==='true'||opt.classList.contains('sel')||opt.classList.contains('selected')||opt.classList.contains('checked');
         for(const item of message.items){
           const exact=fresh.filter(q=>signature(q)===item.signature);
           const q=exact.find(q=>q.dom_id===item.localId)||(exact.length===1?exact[0]:null);
-          if(!q||!Number.isInteger(item.option)||!q.options[item.option]){failed.push(item.id);continue}
-          const marker=q.options[item.option].ref_id;
-          const option=[...document.querySelectorAll('[data-hypersolve-opt]')].find(el=>el.getAttribute('data-hypersolve-opt')===marker);
-          if(!option||!option.isConnected||option.disabled){failed.push(item.id);continue}
-          option.click();
-          if(option.tagName==='INPUT'){option.checked=true;option.dispatchEvent(new Event('input',{bubbles:true}));option.dispatchEvent(new Event('change',{bubbles:true}))}
-          await new Promise(resolve=>setTimeout(resolve,80));
-          if(option.checked||option.getAttribute('aria-checked')==='true'||option.classList.contains('sel')||option.classList.contains('selected')||option.classList.contains('checked'))selected.push(item.id);else failed.push(item.id);
+          const indices=Array.isArray(item.options)&&item.options.length?item.options:(Number.isInteger(item.option)?[item.option]:[]);
+          if(!q||!indices.length||indices.some(idx=>!Number.isInteger(idx)||!q.options[idx])){failed.push(item.id);continue}
+          let allOk=true;
+          for(const idx of indices){
+            const marker=q.options[idx].ref_id;
+            const option=[...document.querySelectorAll('[data-hypersolve-opt]')].find(el=>el.getAttribute('data-hypersolve-opt')===marker);
+            if(!option||!option.isConnected||option.disabled){allOk=false;break}
+            if(!isCheckedNow(option)){
+              option.click();
+              if(option.tagName==='INPUT'){option.checked=true;option.dispatchEvent(new Event('input',{bubbles:true}));option.dispatchEvent(new Event('change',{bubbles:true}))}
+              await new Promise(resolve=>setTimeout(resolve,80));
+            }
+            if(!isCheckedNow(option)){allOk=false;break}
+          }
+          if(allOk)selected.push(item.id);else failed.push(item.id);
           if(session)render({...session,focusId:q.dom_id,question:q.text});
         }
         return {selected,failed};
       }
-      if(message.type==='rescan'){lastDetection='';session=null;await scan();return {ok:true}}
+      if(message.type==='rescan'){lastDetection='';session=null;await scan(true);return {ok:true}}
       throw Error('Unknown companion action');
     };
     work().then(respond,error=>respond({error:error.message}));return true;
@@ -112,14 +121,23 @@
         for(let n=0;n<16;n++){await new Promise(r=>setTimeout(r,150));const btn=document.querySelector(sendSelector);if(btn&&!btn.disabled){sendButton=btn;break}}
         await permit();
         if(sendButton){sendButton.click()}else{editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}))}
-        let last='',stable=0;const deadline=Date.now()+180000;
+        let last='',stable=0;const startTs=Date.now(),deadline=startTs+180000;
         while(Date.now()<deadline){
+          await permit();
           await new Promise(r=>setTimeout(r,800));
           const messages=getTurns();
-          if(messages.length<=initial)continue;
-          const text=getTurnText(messages.at(-1));
           const generating=!!document.querySelector('button[data-testid="stop-button"],button[aria-label*="Stop generating"],button[aria-label="Stop"],button[aria-label*="Stop" i],.streaming');
-          if(text&&text===last&&!generating){if(++stable>=3)return {raw:text}}else stable=0;
+          if(messages.length<=initial){
+            if(!generating&&(Date.now()-startTs)>6000){
+              const alertEl=document.querySelector('[role="alert"],[class*="error" i],[class*="limit" i]');
+              const alertTxt=alertEl?.innerText?.trim()||'';
+              if(/usage limit|rate limit|too many requests|log in|sign in|verify you are human/i.test(alertTxt))throw Error(alertTxt.slice(0,140));
+            }
+            continue;
+          }
+          const text=getTurnText(messages.at(-1));
+          const thinking=/^(thinking|thought for)\b/i.test(text)&&!text.includes('{');
+          if(text&&!thinking&&text===last&&!generating){if(++stable>=3)return {raw:text}}else stable=0;
           last=text;
         }
         throw Error('AI response timed out. Check usage limits and the provider conversation.');
