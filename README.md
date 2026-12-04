@@ -1,94 +1,125 @@
+<div align="center">
+
 # HyperSolve
 
-A Windows desktop browser assistant built with Python, PyQt6, and Playwright.
+**Native Windows quiz assistant with a minimal animated browser prompt, per-tab Chrome/Edge agents, and multi-provider AI routing.**
 
-## Windows app
+[![Release](https://img.shields.io/badge/Release-v3.2.2-3759dc?style=flat-square)](https://github.com/bipin-vishwakarma/HyperSolve/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0f172a?style=flat-square)](https://github.com/bipin-vishwakarma/HyperSolve/releases)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776ab?style=flat-square)](https://www.python.org/)
+[![UI](https://img.shields.io/badge/Desktop-PyQt6-41cd52?style=flat-square)](https://riverbankcomputing.com/software/pyqt/)
+[![Extension](https://img.shields.io/badge/Browser-MV3%20Companion-2563eb?style=flat-square)](#everyday-chrome-and-edge-companion)
+[![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](LICENSE)
 
-The app opens to a native **Browser manager** with observed counts for working agents, pending approvals, selected answers, and review flags. The light workspace and dark navigation rail retain HyperSolve’s ink/cobalt identity.
+</div>
 
-### Everyday Chrome and Edge (3.0)
+---
 
-1. Install `HyperSolve-Setup-v3.2.2.exe` and open the manager. The installer registers its native bridge for your Windows account.
-2. In **Manager**, click **Open extension folder**. Open `chrome://extensions` or `edge://extensions`, enable Developer mode, choose **Load unpacked**, and select that `browser-extension` folder. This is a one-time manual setup. HyperSolve does not change browser security settings or install an extension silently.
-3. Open the companion popup and choose **Connect Windows manager**. Reload existing quiz/provider tabs once if needed. Detection starts automatically on supported HTTP/HTTPS pages, including newly opened tabs. Internal pages, cross-origin embedded quizzes, and incognito are not monitored.
-4. A visible glass panel reports **Quiz detected**, visible question count, and a total when exposed by the page. Choose **Start solving**, or approve the row in Windows. Detection sends only page metadata/counts to Windows; questions go to AI only after approval.
-5. Each tab has an independent agent, pause/stop controls, answer explanations, and progress. It scans supported Next pages, validates exact choices, and leaves missing, ambiguous, or uncertain answers for review. Companion mode never presses Finish or Submit.
-6. API jobs have three concurrent slots. Browser AI jobs use new conversations and queue per provider to avoid sharing a prompt box. Open and sign in to ChatGPT, Gemini, or Claude first; provider UI/authentication can still require attention.
+## Overview
 
-**Pause** holds the next action; a request already sent can finish. Closing a quiz tab cancels that agent. Leaving its approved quiz scope stops it. Interrupted work stops safely after a browser/worker/manager restart; scan again from the popup to create a new session. Monitoring can be toggled in the popup.
+HyperSolve combines a native **PyQt6 Windows Manager**, an **MV3 Chrome/Edge Browser Companion**, and a **Dedicated Playwright Workspace Browser** to detect supported assessments, ask your permission before sending anything to AI, verify exact answer choices, and leave results cleanly ready for review.
 
-The popup can save the current window’s web tabs/pinned state locally and restore them in a new window. Cookies, passwords, history, and unsaved form inputs are not copied. The bridge uses an authenticated loopback endpoint and an extension allowlist. API credentials are never stored in the extension. **Repair browser connection** re-registers a built bridge if needed. Keep the unpacked folder in its installed location.
+---
 
-### Dedicated workspace browser (legacy workflow)
+## Key Features
 
-1. Open **Connections → Open workspace browser**. Google Chrome is required.
-2. Sign in to ChatGPT, Gemini, or Claude in that browser. An open provider tab is detected; detection alone does not verify sign-in.
-3. Open the page you want to work with in the same browser.
-4. In **Workspace**, choose the tab and select **Start session**. The session reads questions, sends them to an available AI provider, selects matching answers, and navigates pages. Review the outcome in Chrome.
-5. For continuing automation, choose **Automatic quiz detection** and click **Start automation**. It watches open tabs for supported quiz structures, processes new quizzes, and keeps watching until you stop it. It does not start automatically on app launch. If a page is not detected, use **Selected tab** mode.
-6. Use **Stop** to cancel. Closing the app stops the session and leaves Chrome open. Keeping it in the tray is an optional setting.
+### Two Solving Workflows
+- **Everyday Chrome & Edge Companion (MV3 + Native Bridge):** Runs in your regular browser via an authenticated loopback endpoint and Windows Native Messaging allowlist. Every tab runs its own independent agent with Pause, Resume, Stop, and saved tab/pin workspace snapshots. Companion mode never clicks Finish or Submit.
+- **Dedicated Workspace Chrome (CDP + Playwright):** Launches an isolated Chrome profile from **Connections → Open workspace browser** with **Selected tab** and **Automatic quiz detection** (Watch) modes, live question/answer cards, activity logs, **Copy answers**, and local `workspace.json` tab snapshots.
 
-The parser contains adapters for several question formats plus DOM heuristics. Compatibility and answer correctness vary with the page and provider. No accuracy percentage is fabricated, and no claim of universal compatibility or undetectability is made.
+### Minimal Animated Quiz Prompt & `Waiting for next` Pill
+- **Permission-first pop-in:** Silent on ordinary pages; pops in a frosted-glass card when a quiz is detected asking **“Found N question(s). Want me to solve this quiz for you?”** with **`Solve for me`**, **`Skip` / `Ignore`**, and **`Later`**. Works in both **Chrome/Edge Companion** and **Workspace Watch mode**.
+- **Smooth & flicker-free:** Plays entrance animations only on initial detection rather than re-animating across multi-page **Next** loads (`Page 2..N`), updates status indicators incrementally, and avoids layout jitter.
+- **Auto standby after completion:** After finishing a quiz, displays **`Completed` / `Ready to review`** briefly (pausing while you hover or inspect answers) before collapsing into a compact animated **`Waiting for next`** pill so you can jump straight into your next quiz.
 
-## Visible browser overlay
+### Smart Quiz Detection & Anti-Stall Engine
+- **Already-solved, review & read-only skipping:** Automatically skips Moodle review pages (`/mod/quiz/review.php`), disabled/read-only quiz inputs, all-saved Moodle `summary.php` tables, single-page quizzes where every question is already answered, and previously completed attempts persisted locally (`solved_attempts.json` / `chrome.storage.local` `solvedScopes`).
+- **Partial-quiz resume:** Detects answered items on partially completed quizzes and sends only the remaining unanswered questions to AI.
+- **Anti-stall pagination & sequential solving:** Supports sequential one-way Moodle quizzes, single-click **Next** advancement with DOM-fingerprint loop guards (`seen_page_sigs`), SPA route listeners (`popstate` / `hashchange`), and bounded timeouts so navigation never hangs.
+- **Single & multi-select matching:** Universal adapters for QCard, Moodle, Google Forms, and DOM/ARIA fallbacks preserving numeric/ratio/hyphenated options (`2.5`, `1:2`, `3-tier`), image `alt` context, checkbox multi-select (`question_type: "multi"`), and post-click checked-state verification.
 
-During a session, HyperSolve shows a visible cobalt panel on the quiz page. It remains through page navigation and displays harvesting, AI waiting, selection progress, current question, and selected answers.
+### Multi-Provider AI Routing & Verification
+- **API keys or signed-in browser tabs:** Uses `OPENAI_API_KEY` / `GEMINI_API_KEY` when configured (up to 3 concurrent companion slots), or routes through your signed-in **ChatGPT**, **Google Gemini**, and **Claude** tabs in separate isolated conversations—no API key required.
+- **Reason-first chunking & second-opinion checks:** Splits large assessments into 15-question structured JSON batches with per-chunk provider fallback, strict ambiguity rejection (leaving uncertain items flagged for review instead of guessing), and cross-provider second-opinion verification on uncertain answers.
+- **Provider session guards:** Enforces turn-count isolation (`initial_count`) so stale responses are never read, ChatGPT Thinking-mode waits, and fast-fail detection for rate limits, login walls, or human verification checks.
 
-- **Pause / Resume:** holds the next page action. An AI request already sent may finish while paused; no subsequent selection/navigation proceeds until resumed.
-- **Stop:** cancels the running session, including Watch mode.
-- **Show question:** scrolls to the current question when it is on this page.
-- **Copy answers:** copies the displayed selected answers; the browser may restrict clipboard access.
-- **Collapse / Expand:** changes panel size without hiding session controls.
-- Drag the header, or focus it and use arrow keys, to reposition the panel. Position is remembered for the site while its browser session remains open.
+### Native Windows Manager & OTA Updates
+- **Manager, Workspace, Connections & Settings:** Live KPI counters (*Working*, *Awaiting approval*, *Answers selected*, *Needs review*), one-click **Open extension folder** and **Repair browser connection**, multi-monitor window clamping, optional close-to-tray (`--tray`), and SHA-256 verified OTA updates via GitHub Releases (`latest.json`).
 
-The panel is visible in the page; no capture-exclusion or undetectability claim is made. Closing or stopping a session leaves the results visible with processing controls disabled.
+---
 
-## Saved workspace
+## Quick Start
 
-In **Connections → Saved workspace**, choose **Save workspace** to snapshot open HTTP/HTTPS tabs and the selected source locally in `%LOCALAPPDATA%\HyperSolve\workspace.json`. This replaces the previous snapshot atomically. Cookies and passwords are not copied; sign-ins remain in Chrome's dedicated profile.
+### 1. Install on Windows
+Download and run **`HyperSolve-Setup-v3.2.2.exe`** from the [Releases](https://github.com/bipin-vishwakarma/HyperSolve/releases/latest) page (`per-user`, no administrator privileges required). Python, the native messaging bridge, and the unpacked companion extension are bundled.
 
-**Restore workspace** opens missing tabs and keeps existing tabs. It does not start automation. Page history, unsaved form entries, tab groups, and window positions are not part of this snapshot. Redirected tabs are reconciled while the browser session remains open. A tab that cannot load is reported without preventing the rest from reopening. Quitting stops the remaining restore queue; an active navigation can take up to 10 seconds to finish or time out.
+### 2. Everyday Chrome and Edge Companion (Recommended)
+1. Open **HyperSolve** (`Manager` registers the native messaging bridge automatically).
+2. Click **Companion setup → Open extension folder**.
+3. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, click **Load unpacked**, and select `browser-extension`. Keep the unpacked folder in its installed location.
+4. Click the HyperSolve extension icon and choose **Connect Windows manager** (reload open quiz/provider tabs once if needed).
+5. Open any supported quiz—a glass card pops up asking **`Solve for me`**. Sign in to ChatGPT, Gemini, or Claude first (or configure `OPENAI_API_KEY` / `GEMINI_API_KEY`).
 
-## Install
+### 3. Dedicated Workspace Browser (Alternative)
+1. Open **Connections → Open workspace browser** (requires Google Chrome).
+2. Sign in to **ChatGPT**, **Gemini**, or **Claude**, then open your quiz in the same browser.
+3. In **Workspace**, choose **Selected tab — run once** (and click **Start session**) or **Automatic quiz detection — watch open tabs** (and click **Start automation**).
 
-Use `HyperSolve-Setup-v3.2.2.exe` from a built release or `dist_installer/`. Python, the native bridge, and the unpacked companion are bundled; a companion ZIP is also built. Install is per-user and does not require administrator access. Start Menu shortcuts and uninstall support are included; Desktop and Windows-login shortcuts are optional.
+---
 
-New browser profiles and logs live under `%LOCALAPPDATA%\HyperSolve`. A source checkout reuses its existing `chrome_profile` when present. Updates and uninstall preserve browser data. No profile, cookies, credentials, or local logs belong in a release artifact.
+## In-Page Overlay Controls
 
-The app has one instance per Windows user. Launching it again restores the existing window. `--tray` starts in the tray when available.
+- **`Solve for me` / `Skip` / `Later`:** Approves, skips, or tucks away a detected quiz prompt before any questions leave the page.
+- **`Pause` / `Resume`:** Holds the next page action (in-flight AI requests finish safely).
+- **`Stop`:** Cancels the active session on that tab (or stops Watch mode).
+- **`Show question` & `Copy answers`:** Scrolls to the active question or copies selected answers and explanations.
+- **`Collapse` / `Expand` & `Wait for next`:** Minimizes between the full card and the pulsing **`Waiting for next`** capsule pill. Drag the header (or focus it and use arrow keys) to reposition.
 
-## Run from source
+---
 
-Windows x64 and Python 3.12+:
+## Run from Source & Configuration
+
+Requirements: **Windows x64** and **Python 3.12+**.
 
 ```powershell
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-`run_dashboard.bat` and `run_tray.bat` are convenience launchers. The browser engine remains available as `python main.py --engine`. The separate legacy screenshot HUD runs through `desktop_main.py`; it is not integrated into the new desktop workspace or bundled default entry point.
+- **Convenience launchers:** `run_dashboard.bat` and `run_tray.bat`. Engine CLI mode: `python main.py --engine`. Legacy desktop HUD entry point: `desktop_main.py`.
+- **Optional API keys:** Set `GEMINI_API_KEY` and/or `OPENAI_API_KEY` (and optional `HYPERSOLVE_GEMINI_MODEL` / `HYPERSOLVE_OPENAI_MODEL` overrides) in your environment and restart HyperSolve. API keys are never stored in the browser extension or app config.
+- **Data directory:** Profiles, workspace snapshots (`workspace.json`), solved attempt history (`solved_attempts.json`), and logs live under `%LOCALAPPDATA%\HyperSolve` (updates and uninstall preserve user data).
 
-Optional `GEMINI_API_KEY` and `OPENAI_API_KEY` environment variables enable API solving (preferred for companion tasks when configured). `HYPERSOLVE_OPENAI_MODEL` and `HYPERSOLVE_GEMINI_MODEL` override companion model IDs. Restart the manager after changing environment variables. Browser sessions do not require API keys. The desktop does not store API keys. Source mode can register the bridge after a Windows build through **Repair browser connection**.
+---
 
-## Build a standalone installer
+## Build Standalone Installer
 
-Install the packages above plus PyInstaller and Inno Setup 6, then run:
+Requires Python dependencies above plus **PyInstaller** and **Inno Setup 6**:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1
 ```
 
-The script runs offline tests, renders the authored SVG icon into Windows ICO resolutions, bundles `dist/HyperSolve/`, builds the installer, and writes `dist_installer/latest.json` with its SHA-256 checksum. `setup.bat` launches a built installer; it never installs shortcuts linked to a source checkout.
+This runs the unit test suite, renders the app icon, builds `dist/HyperSolve/`, verifies startup via `smoke_packaged.py`, packages `HyperSolve-Setup-v3.2.2.exe` and the companion ZIP into `dist_installer/`, and generates `dist_installer/latest.json` with SHA-256 checksums.
 
-The GitHub Windows workflow runs the same build for branches and PRs. A version tag matching `hypersolve/__version__.py` publishes the installer and checksum manifest. Without a trusted release manifest, the update client refuses installation. Failed checks are shown as failures, not as “up to date”.
-
-The installer is currently unsigned. A code-signing certificate and signing credentials are not configured.
+---
 
 ## Verify
 
 ```powershell
 python -m unittest discover -s tests -v
 python scripts/smoke_companion.py
+python scripts/smoke_overlay.py
+python scripts/smoke_browser.py
 ```
 
-The companion smoke requires the Windows build and `python -m playwright install chromium`. It uses an isolated bundled-Chromium profile, temporarily registers the built native bridge, restores the previous registration, and tests local quizzes plus stub API/provider pages. It checks approval, independent tabs, pause, multi-page saving, exact selection, and no submission. These checks do not establish live-provider compatibility or model accuracy. Logs are available from **Settings → Open log folder**.
+Browser smokes require `python -m playwright install chromium` (plus a built `dist/HyperSolve/` for `smoke_companion.py` and Google Chrome for `smoke_overlay.py` / `smoke_browser.py`).
+
+---
+
+## Notes & Limitations
+
+- Compatibility and answer accuracy depend on the quiz DOM and AI provider; no accuracy percentage, universal site compatibility, or stealth/undetectability claim is made.
+- Internal browser pages, incognito tabs, and cross-origin embedded quiz iframes are excluded from companion monitoring.
+- Detection alone does not verify provider sign-in; rate limits or login prompts still require user attention.
+- The Windows installer (`HyperSolve-Setup-v3.2.2.exe`) is currently unsigned (no Authenticode certificate configured).
